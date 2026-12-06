@@ -10,6 +10,8 @@ struct CleanupModel: Identifiable, Equatable {
     /// Rough memory needed while loaded.
     let memoryGB: Double
     let summary: String
+    /// End-of-turn markers the model's own config does not list.
+    var extraEOSTokens: Set<String> = []
 
     static let catalog: [CleanupModel] = [
         CleanupModel(
@@ -18,18 +20,27 @@ struct CleanupModel: Identifiable, Equatable {
         ),
         CleanupModel(
             id: "qwen3-1.7b", name: "Qwen3 1.7B", repo: "mlx-community/Qwen3-1.7B-4bit",
-            sizeGB: 1.0, memoryGB: 1.6, summary: "Fast, and handles corrections and numbers."
+            sizeGB: 1.0, memoryGB: 1.6, summary: "Fast (about 0.7 s a sentence on an M4), and handles corrections and numbers."
         ),
         CleanupModel(
             id: "qwen3-4b", name: "Qwen3 4B", repo: "mlx-community/Qwen3-4B-4bit",
-            sizeGB: 2.3, memoryGB: 3.2, summary: "Most capable, and the slowest."
+            sizeGB: 2.3, memoryGB: 3.2, summary: "A little more accurate than 1.7B, about three times slower. Best with 24 GB of memory or more."
+        ),
+        CleanupModel(
+            id: "gemma4-e4b", name: "Gemma 4 E4B", repo: "mlx-community/gemma-4-e4b-it-4bit",
+            sizeGB: 5.2, memoryGB: 5.5,
+            summary: "Google's model, the most accurate here, and best at self-corrections. Best with 32 GB of memory.",
+            extraEOSTokens: ["<turn|>"]
         ),
     ]
 
     /// Pick by installed memory: bigger models only where they leave the Mac room to breathe.
+    /// The speech model and the apps you are dictating into need memory too: on a 16 GB Mac
+    /// a 3 to 5 GB cleanup model pushed everything into swap and made cleanup three times slower.
     static func recommended(memoryGB: Double) -> CleanupModel {
-        if memoryGB >= 32 { return catalog[2] }
-        if memoryGB >= 16 { return catalog[1] }
+        if memoryGB >= 30 { return catalog.first { $0.id == "gemma4-e4b" }! }
+        if memoryGB >= 22 { return catalog.first { $0.id == "qwen3-4b" }! }
+        if memoryGB >= 12 { return catalog.first { $0.id == "qwen3-1.7b" }! }
         return catalog[0]
     }
 }
@@ -88,9 +99,13 @@ final class ModelDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Se
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw EngineError("Could not reach Hugging Face to find the model files.")
         }
-        let files = try JSONDecoder().decode(RepoInfo.self, from: data).siblings.filter { file in
+        let listed = try JSONDecoder().decode(RepoInfo.self, from: data).siblings
+        // Repositories often carry the same weights in other formats too (GGUF, PyTorch, ONNX).
+        // MLX reads only safetensors, so the others would be gigabytes downloaded for nothing.
+        let skipped = [".md", ".png", ".jpg", ".gif", ".gguf", ".onnx", ".pt", ".pth", ".bin", ".h5", ".msgpack", ".ot", ".tflite"]
+        let files = listed.filter { file in
             let name = file.rfilename.lowercased()
-            return !name.hasSuffix(".md") && !name.hasPrefix(".") && !name.hasSuffix(".png") && !name.hasSuffix(".jpg")
+            return !name.hasPrefix(".") && !name.hasPrefix("original/") && !skipped.contains { name.hasSuffix($0) }
         }
         let total = files.reduce(Int64(0)) { $0 + ($1.size ?? 0) }
 

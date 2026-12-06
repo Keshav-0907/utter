@@ -70,6 +70,14 @@ struct Stats: Codable, Equatable {
     }
 }
 
+/// The two tabs of the Models page.
+enum ModelsTab: String, CaseIterable, Identifiable {
+    case speech, cleanup
+
+    var id: String { rawValue }
+    var title: String { self == .speech ? "Speech" : "Cleanup" }
+}
+
 /// Observable app state shared by the window, the menu and the dictation pipeline.
 @MainActor
 final class AppState: ObservableObject {
@@ -83,13 +91,26 @@ final class AppState: ObservableObject {
     @Published private(set) var history: [HistoryEntry] = []
     @Published private(set) var stats = Stats()
     @Published var isLocked = false
+    /// The speech model was freed to save memory; the next dictation loads it again.
+    @Published var engineUnloaded = false
 
     @Published var hotkey = Settings.hotkey { didSet { Settings.hotkey = hotkey; onHotkeyChange?(hotkey) } }
     @Published var engineID = Settings.engineID { didSet { Settings.engineID = engineID; onEngineChange?(engineID) } }
     @Published var removeFillers = Settings.removeFillers { didSet { Settings.removeFillers = removeFillers } }
     @Published var showLiveText = Settings.showLiveText { didSet { Settings.showLiveText = showLiveText } }
+    @Published var indicatorPosition = Settings.indicatorPosition { didSet { Settings.indicatorPosition = indicatorPosition } }
+    @Published var showIdleIndicator = Settings.showIdleIndicator { didSet { Settings.showIdleIndicator = showIdleIndicator } }
     @Published var saveHistory = Settings.saveHistory { didSet { Settings.saveHistory = saveHistory } }
     @Published var doubleTapLock = Settings.doubleTapLock { didSet { Settings.doubleTapLock = doubleTapLock } }
+    @Published var appearance = Settings.appearance { didSet { Settings.appearance = appearance; appearance.apply() } }
+    /// The tab shown on the Models page. Set it before opening the page to land on a tab.
+    @Published var modelsTab = Settings.modelsTab { didSet { Settings.modelsTab = modelsTab } }
+    /// Set to open the Models page's "Add from Hugging Face" sheet, pre-filled with this text
+    /// (empty for a blank field). The Models page clears it once the sheet is open.
+    @Published var addModelRequest: String?
+    @Published var keepModelsLoaded = Settings.keepModelsLoaded {
+        didSet { Settings.keepModelsLoaded = keepModelsLoaded; onKeepAliveChange?() }
+    }
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled {
         didSet {
             guard launchAtLogin != (SMAppService.mainApp.status == .enabled) else { return }
@@ -105,6 +126,13 @@ final class AppState: ObservableObject {
     var onHotkeyChange: ((HotkeyChoice) -> Void)?
     var onEngineChange: ((String) -> Void)?
     var onTrusted: (() -> Void)?
+    var onKeepAliveChange: (() -> Void)?
+    /// Frees the models' memory now (set by the app controller, which owns the speech engine).
+    var onFreeMemory: (() -> Void)?
+    /// Loads the speech model again after it was unloaded.
+    var onLoadEngine: (() -> Void)?
+    /// Opens the main window at a page, e.g. from the on-screen indicator when setup is unfinished.
+    var onShowWindow: ((Page) -> Void)?
 
     var permissionsOK: Bool { micStatus == .authorized && axTrusted }
 
@@ -226,6 +254,14 @@ final class AppState: ObservableObject {
 
     func deleteHistory(_ entry: HistoryEntry) {
         history.removeAll { $0.id == entry.id }
+        persistHistory()
+    }
+
+    /// Puts back a deleted entry in date order (Edit → Undo).
+    func restoreHistory(_ entry: HistoryEntry) {
+        guard !history.contains(where: { $0.id == entry.id }) else { return }
+        let index = history.firstIndex { $0.date < entry.date } ?? history.count
+        history.insert(entry, at: index)
         persistHistory()
     }
 

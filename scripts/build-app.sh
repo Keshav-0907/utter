@@ -42,8 +42,13 @@ fi
 echo "Built $APP"
 if [ "${1:-}" = "--run" ]; then
     pkill -x Utter 2>/dev/null || true
+    # Opening the new copy while the old one is still quitting fails with error -600.
+    for _ in $(seq 1 50); do pgrep -x Utter >/dev/null || break; sleep 0.1; done
     # Install where Spotlight and Launchpad can find it.
     rm -rf /Applications/Utter.app
     cp -R "$APP" /Applications/Utter.app
-    open /Applications/Utter.app
+    # Right after the copy, Launch Services may not have registered the new bundle yet and
+    # `open` fails with error -600; try again for a few seconds.
+    for _ in $(seq 1 10); do open /Applications/Utter.app 2>/dev/null && break; sleep 1; done
+    pgrep -x Utter >/dev/null || echo "Could not launch Utter; open it from /Applications."
 fi

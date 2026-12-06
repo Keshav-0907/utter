@@ -32,6 +32,12 @@ enum TextCleaner {
         if let first = text.first, first.isLowercase {
             text = first.uppercased() + text.dropFirst()
         }
+        // Speech engines sometimes leave the last sentence open; close it like the others.
+        // Only when the text already reads as sentences (several words), not a short fragment
+        // typed into a search box.
+        if let last = text.last, last.isLetter || last.isNumber, text.split(separator: " ").count >= 4 {
+            text += "."
+        }
         // Removing a filler that opened a sentence leaves the next word lowercase.
         if removeFillers {
             let matches = sentenceStart.matches(in: text, range: NSRange(text.startIndex..., in: text))

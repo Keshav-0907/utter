@@ -7,9 +7,10 @@ Speech recognition and cleanup both run on your Mac; nothing you say is sent to 
 
 - **Hold to dictate.** Hold Right Option (or Right Command, or Fn), speak, release. The text is inserted into the frontmost app.
 - **Hands-free.** Double-tap the key to keep listening; tap once more to finish. Esc cancels.
-- **Speech models.** Apple's built-in speech recognition, or NVIDIA Parakeet TDT 0.6B v2 (English), downloaded on first use.
-- **AI cleanup (optional).** A small local language model fixes punctuation, drops false starts, and keeps only the correction when you change your mind ("send it to Rahul, no actually Priya" becomes "Send it to Priya."). Choose Apple Intelligence or a downloadable Qwen3 model (0.6B, 1.7B or 4B); the app suggests one for your Mac and handles the download.
+- **Speech models.** Apple's built-in speech recognition, NVIDIA Parakeet TDT 0.6B v2, or Alibaba Qwen3-ASR 1.7B (the most accurate), downloaded on first use.
+- **AI cleanup (optional).** A small local language model fixes punctuation, drops false starts, and keeps only the correction when you change your mind ("send it to Rahul, no actually Priya" becomes "Send it to Priya."). Choose Apple Intelligence, Google's Gemma 4 E4B, or a downloadable Qwen3 model (0.6B, 1.7B or 4B); the app suggests one for your Mac and handles the download.
 - **Guarded output.** If a model's answer is not your words in your order, it is discarded and the plain transcript is typed.
+- **Recording indicator.** Grows out of the camera notch while you speak, or sits at the top or bottom of the screen.
 - **History and stats.** Past dictations, words dictated, words per minute and a weekly chart, all stored locally.
 
 ## Install

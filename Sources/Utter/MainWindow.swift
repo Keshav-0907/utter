@@ -5,14 +5,102 @@ import SwiftUI
 // Design rules for this window (from Apple's Liquid Glass guidance):
 // glass is for the navigation layer only (the system sidebar and toolbar provide it);
 // content sits on solid system surfaces, uses the user's accent colour, and no decoration.
+// Every page uses the same section header, the same grouped surface and the same status
+// language (a dot or a small spinner, then a few words), so they read as one app.
 
-private extension View {
+extension View {
     /// The quiet grouped surface System Settings uses for related content.
     func grouped(padding: CGFloat = 16) -> some View {
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// A section title that matches the headers of the grouped forms on the other pages.
+struct SectionHeader<Accessory: View>: View {
+    let title: String
+    @ViewBuilder var accessory: Accessory
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.headline)
+            Spacer(minLength: 8)
+            accessory.font(.callout).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+extension SectionHeader where Accessory == EmptyView {
+    init(_ title: String) {
+        self.init(title: title) { EmptyView() }
+    }
+}
+
+func plural(_ count: Int, _ word: String) -> String {
+    "\(count.formatted()) \(word)\(count == 1 ? "" : "s")"
+}
+
+// MARK: - Status
+
+/// A coloured dot (or a small spinner while something loads) followed by a short label.
+struct StatusLabel: View {
+    enum Tone { case ok, busy, warning, off, problem }
+
+    let tone: Tone
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Group {
+                if tone == .busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Circle().fill(color).frame(width: 7, height: 7)
+                }
+            }
+            .frame(width: 12, height: 12)
+            Text(text).lineLimit(2)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var color: Color {
+        switch tone {
+        case .ok: .green
+        case .busy, .warning: .orange
+        case .off: Color(nsColor: .tertiaryLabelColor)
+        case .problem: .red
+        }
+    }
+}
+
+@MainActor
+extension AppState {
+    var engineName: String { EngineRegistry.engine(id: engineID).displayName }
+
+    var engineTone: StatusLabel.Tone {
+        if engineReady { return .ok }
+        if engineUnloaded { return .off }
+        return engineStatus.hasPrefix("Could not") ? .problem : .busy
+    }
+}
+
+@MainActor
+extension CleanupManager {
+    var tone: StatusLabel.Tone {
+        if !isUsable(choice) || !enabled { return .off }
+        if lastError != nil { return .problem }
+        return isLoadingModel ? .busy : .ok
+    }
+
+    var shortStatus: String {
+        if !isUsable(choice) { return "Not set up" }
+        if !enabled { return "Off" }
+        if lastError != nil { return "Could not load" }
+        return isLoadingModel ? "Loading…" : "On"
     }
 }
 
@@ -23,141 +111,278 @@ private struct Keycap: View {
     let choice: HotkeyChoice
     let pressed: Bool
 
+    private var name: String {
+        switch choice {
+        case .rightOption: "option"
+        case .rightCommand: "command"
+        case .fn: "globe"
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 2) {
-            Text(choice.symbol).font(.system(size: 24, weight: .medium))
-            Text(choice == .fn ? "globe" : "right").font(.system(size: 10, weight: .medium))
+        VStack(spacing: 3) {
+            if choice == .fn {
+                Image(systemName: "globe").font(.system(size: 20, weight: .regular))
+            } else {
+                Text(choice.symbol).font(.system(size: 22, weight: .regular))
+            }
+            Text(choice == .fn ? "fn" : name).font(.system(size: 10, weight: .medium))
         }
         .foregroundStyle(pressed ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-        .frame(width: 68, height: 64)
+        .frame(width: 64, height: 60)
         .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(pressed ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color(nsColor: .controlBackgroundColor)))
-                .shadow(color: .black.opacity(pressed ? 0.05 : 0.18), radius: pressed ? 0.5 : 1.5, y: pressed ? 0.5 : 2)
+                .shadow(color: .black.opacity(pressed ? 0.05 : 0.16), radius: pressed ? 0.5 : 1.5, y: pressed ? 0.5 : 1.5)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(Color(nsColor: .separatorColor), lineWidth: pressed ? 0 : 1)
         }
         .offset(y: pressed ? 2 : 0)
         .animation(.easeOut(duration: 0.1), value: pressed)
+        .accessibilityLabel(choice.title)
     }
 }
 
-private struct Stat: View {
+struct StatTile: View {
     let value: String
     let label: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             Text(value)
-                .font(.system(size: 28, weight: .semibold, design: .rounded))
+                .font(.system(size: 24, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Text(label).font(.callout).foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .grouped(padding: 14)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One of the two "what is set up" cards on Home. Clicking it opens the page that changes it.
+struct StatusCard: View {
+    let title: String
+    let value: String
+    let tone: StatusLabel.Tone
+    let status: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.subheadline).foregroundStyle(.secondary)
+                    Text(value).font(.body.weight(.medium)).lineLimit(1)
+                    StatusLabel(tone: tone, text: status)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .grouped(padding: 14)
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.primary.opacity(hovering ? 0.04 : 0))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// A copy button that briefly turns into a checkmark.
+private struct CopyButton: View {
+    let copy: () -> Void
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            copy()
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 16, height: 16)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(copied ? AnyShapeStyle(Color.green) : AnyShapeStyle(.secondary))
+        .help("Copy")
+        .accessibilityLabel(copied ? "Copied" : "Copy")
     }
 }
 
 private struct HomeView: View {
     @ObservedObject var state: AppState
-    let showHistory: () -> Void
+    @ObservedObject var cleanup: CleanupManager
+    let open: (Page) -> Void
     @State private var scratch = ""
+    @State private var confirmReset = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 26) {
                 if !state.permissionsOK { setup }
                 hero
+                status
                 stats
                 week
                 if state.history.count < 3 { tryIt } else { recent }
             }
             .padding(.horizontal, 28)
-            .padding(.vertical, 24)
-            .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 20)
+            .padding(.bottom, 28)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .navigationTitle("Home")
+        .confirmationDialog("Reset all statistics?", isPresented: $confirmReset) {
+            Button("Reset", role: .destructive) { state.resetStats() }
+        } message: {
+            Text("Word counts, pace and streak start again from zero. History is kept.")
+        }
     }
 
     private var hero: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 18) {
             Keycap(choice: state.hotkey, pressed: state.isRecording)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(state.isRecording
-                    ? (state.isLocked ? "Listening hands-free" : "Listening")
+                    ? (state.isLocked ? "Listening hands-free" : "Listening…")
                     : "Hold \(state.hotkey.title) to dictate")
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.title2.weight(.semibold))
                 Text(heroDetail)
-                    .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .padding(.horizontal, 4)
     }
 
     private var heroDetail: String {
         if state.isRecording {
             return state.isLocked ? "Tap \(state.hotkey.title) to insert, or press Esc to cancel." : "Release to insert, or press Esc to cancel."
         }
-        if !state.engineReady { return state.engineStatus }
         return state.doubleTapLock
             ? "Release to insert the text at your cursor. Double-tap to keep listening without holding."
             : "Release to insert the text at your cursor."
     }
 
-    private var stats: some View {
-        HStack(spacing: 16) {
-            Stat(value: state.stats.words.formatted(.number.notation(.compactName)), label: "Words")
-            Divider().frame(height: 40)
-            Stat(value: state.stats.wordsPerMinute > 0 ? "\(state.stats.wordsPerMinute)" : "–", label: "Words per minute")
-            Divider().frame(height: 40)
-            Stat(value: state.stats.today.formatted(), label: "Today")
-            Divider().frame(height: 40)
-            Stat(value: "\(state.stats.streak)", label: state.stats.streak == 1 ? "Day in a row" : "Days in a row")
+    private var status: some View {
+        HStack(spacing: 12) {
+            StatusCard(
+                title: "Speech model",
+                value: state.engineName,
+                tone: state.engineTone,
+                status: state.engineReady ? "Ready" : state.engineStatus,
+                action: {
+                    state.modelsTab = .speech
+                    open(.models)
+                }
+            )
+            StatusCard(
+                title: "AI cleanup",
+                value: cleanup.isUsable(cleanup.choice) ? cleanup.choiceName : "No model chosen",
+                tone: cleanup.tone,
+                status: cleanup.shortStatus,
+                action: {
+                    state.modelsTab = .cleanup
+                    open(.models)
+                }
+            )
         }
-        .grouped(padding: 18)
-        .animation(.snappy, value: state.stats)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var stats: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Statistics") {
+                HStack(spacing: 6) {
+                    Text(plural(state.stats.dictations, "dictation"))
+                    Menu {
+                        Button("Reset Statistics…", role: .destructive) { confirmReset = true }
+                            .disabled(state.stats.dictations == 0)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Statistics options")
+                    .accessibilityLabel("Statistics options")
+                }
+            }
+            HStack(spacing: 12) {
+                StatTile(value: state.stats.words.formatted(.number.notation(.compactName)), label: "Words")
+                StatTile(value: state.stats.wordsPerMinute > 0 ? "\(state.stats.wordsPerMinute)" : "–", label: "Words per minute")
+                StatTile(value: state.stats.today.formatted(), label: "Words today")
+                StatTile(value: "\(state.stats.streak)", label: state.stats.streak == 1 ? "Day streak" : "Days streak")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .animation(.snappy, value: state.stats)
+        }
     }
 
     private var week: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("This week").font(.headline)
-            Chart(state.stats.lastWeek, id: \.day) { item in
+        let days = state.stats.lastWeek
+        let total = days.reduce(0) { $0 + $1.words }
+        let today = Calendar.current.startOfDay(for: Date())
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Last 7 days") {
+                if total > 0 { Text(plural(total, "word")) }
+            }
+            Chart(days, id: \.day) { item in
                 BarMark(
                     x: .value("Day", item.day, unit: .day),
                     y: .value("Words", item.words),
-                    width: .ratio(0.5)
+                    width: .ratio(0.45)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                .foregroundStyle(Color.accentColor)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .foregroundStyle(item.day == today ? Color.accentColor : Color.accentColor.opacity(0.4))
             }
             .chartXAxis {
-                AxisMarks(values: .stride(by: .day)) { _ in
+                AxisMarks(values: .stride(by: .day)) { value in
                     AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true)
+                        .foregroundStyle(value.as(Date.self) == today ? Color.primary : Color.secondary)
                 }
             }
             .chartYAxis {
                 AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
-                    AxisGridLine().foregroundStyle(Color(nsColor: .separatorColor).opacity(0.6))
-                    AxisValueLabel().foregroundStyle(Color.secondary)
+                    AxisGridLine().foregroundStyle(Color(nsColor: .separatorColor).opacity(0.5))
+                    if total > 0 { AxisValueLabel().foregroundStyle(Color.secondary) }
                 }
             }
-            .frame(height: 120)
+            .chartYScale(domain: 0...max(days.map(\.words).max() ?? 0, 10))
+            .overlay {
+                if total == 0 {
+                    Text("Nothing dictated in the last 7 days")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 18)
+                }
+            }
+            .frame(height: 132)
             .grouped()
         }
     }
 
     private var recent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Recent").font(.headline)
-                Spacer()
-                Button("Show All", action: showHistory).buttonStyle(.link)
+            SectionHeader(title: "Recent") {
+                Button("Show All") { open(.history) }.buttonStyle(.link)
             }
             VStack(spacing: 0) {
                 let items = Array(state.history.prefix(3))
@@ -165,11 +390,16 @@ private struct HomeView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(entry.text).lineLimit(2)
                         Spacer(minLength: 8)
-                        Text(entry.date.formatted(date: .omitted, time: .shortened))
+                        Text(entry.date.formatted(Calendar.current.isDateInToday(entry.date)
+                            ? .dateTime.hour().minute()
+                            : .dateTime.month(.abbreviated).day()))
                             .font(.callout)
+                            .monospacedDigit()
                             .foregroundStyle(.secondary)
+                            .fixedSize()
+                        CopyButton { state.copy(entry.text) }
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 11)
                     .padding(.horizontal, 16)
                     if entry.id != items.last?.id { Divider().padding(.leading, 16) }
                 }
@@ -180,7 +410,7 @@ private struct HomeView: View {
 
     private var tryIt: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Try it").font(.headline)
+            SectionHeader("Try it")
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $scratch)
                     .font(.body)
@@ -194,46 +424,58 @@ private struct HomeView: View {
             }
             .frame(height: 72)
             .padding(10)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
         }
     }
 
     private var setup: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Finish setting up").font(.headline)
+            SectionHeader(title: "Finish setting up") {
+                Text(state.micStatus == .authorized || state.axTrusted ? "1 of 2 done" : "2 steps")
+            }
             VStack(spacing: 12) {
                 permissionRow(
                     granted: state.micStatus == .authorized,
+                    icon: "mic.fill",
                     title: "Microphone",
                     detail: "Lets Utter hear you while you dictate.",
                     action: state.micStatus == .notDetermined ? "Allow" : "Open Settings",
                     perform: state.requestMicrophone
                 )
-                Divider()
+                Divider().padding(.leading, 40)
                 permissionRow(
                     granted: state.axTrusted,
+                    icon: "accessibility",
                     title: "Accessibility",
                     detail: "Lets Utter detect the key and type into other apps.",
                     action: "Open Settings",
                     perform: state.requestAccessibility
                 )
             }
-            .grouped()
+            .grouped(padding: 14)
         }
     }
 
-    private func permissionRow(granted: Bool, title: String, detail: String, action: String, perform: @escaping () -> Void) -> some View {
+    private func permissionRow(granted: Bool, icon: String, title: String, detail: String, action: String, perform: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: granted ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(granted ? AnyShapeStyle(.green) : AnyShapeStyle(.tertiary))
-                .font(.title3)
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(granted ? Color.green : Color.accentColor, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                 Text(detail).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
-            if !granted { Button(action, action: perform) }
+            if granted {
+                Label("Allowed", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .font(.callout)
+            } else {
+                Button(action, action: perform).buttonStyle(.borderedProminent)
+            }
         }
     }
 }
@@ -242,41 +484,74 @@ private struct HomeView: View {
 
 private struct HistoryRow: View {
     let entry: HistoryEntry
-    let copy: () -> Void
+    let copy: (String) -> Void
     let delete: () -> Void
     @State private var hovering = false
-    @State private var copied = false
+    @State private var showOriginal = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(entry.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                Text("\(entry.date.formatted(.relative(presentation: .named))), \(entry.wordCount) words")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(entry.text)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Text(entry.date.formatted(date: .omitted, time: .shortened))
+                    Text("·")
+                    Text(plural(entry.wordCount, "word"))
+                    if entry.original != nil {
+                        Text("·")
+                        Button {
+                            showOriginal.toggle()
+                        } label: {
+                            Label("Cleaned up", systemImage: "wand.and.sparkles")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Show what you said before cleanup")
+                        .popover(isPresented: $showOriginal, arrowEdge: .bottom) { original }
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
             }
             Spacer(minLength: 8)
-            HStack(spacing: 4) {
-                Button {
-                    copy()
-                    copied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
-                } label: {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            HStack(spacing: 6) {
+                Button(action: delete) {
+                    Image(systemName: "trash").frame(width: 16, height: 16)
                 }
-                .help("Copy")
-                Button(action: delete) { Image(systemName: "trash") }.help("Delete")
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help("Delete")
+                .accessibilityLabel("Delete dictation")
+                .opacity(hovering ? 1 : 0)
+                CopyButton { copy(entry.text) }
             }
-            .buttonStyle(.borderless)
-            .opacity(hovering || copied ? 1 : 0)
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .contextMenu {
-            Button("Copy", action: copy)
+            Button("Copy") { copy(entry.text) }
+            if let original = entry.original {
+                Button("Copy Original") { copy(original) }
+            }
+            Divider()
             Button("Delete", role: .destructive, action: delete)
         }
+    }
+
+    private var original: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Before cleanup").font(.headline)
+            Text(entry.original ?? "").textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Copy Original") { copy(entry.original ?? "") }
+            }
+        }
+        .padding(14)
+        .frame(width: 320, alignment: .leading)
     }
 }
 
@@ -284,9 +559,44 @@ private struct HistoryView: View {
     @ObservedObject var state: AppState
     @State private var confirmClear = false
     @State private var query = ""
+    @Environment(\.undoManager) private var undoManager
+
+    /// Deleting is instant, so it can be taken back with Edit → Undo (⌘Z).
+    private func delete(_ entry: HistoryEntry) {
+        state.deleteHistory(entry)
+        undoManager?.registerUndo(withTarget: state) { state in
+            state.restoreHistory(entry)
+        }
+        undoManager?.setActionName("Delete Dictation")
+    }
 
     private var entries: [HistoryEntry] {
         query.isEmpty ? state.history : state.history.filter { $0.text.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// Entries grouped by calendar day, newest first.
+    private var days: [(day: Date, entries: [HistoryEntry])] {
+        let calendar = Calendar.current
+        var result: [(day: Date, entries: [HistoryEntry])] = []
+        for entry in entries {
+            let day = calendar.startOfDay(for: entry.date)
+            if result.last?.day == day {
+                result[result.count - 1].entries.append(entry)
+            } else {
+                result.append((day, [entry]))
+            }
+        }
+        return result
+    }
+
+    private func title(for day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        if calendar.isDate(day, equalTo: Date(), toGranularity: .year) {
+            return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        }
+        return day.formatted(.dateTime.day().month(.wide).year())
     }
 
     var body: some View {
@@ -302,13 +612,28 @@ private struct HistoryView: View {
             } else if entries.isEmpty {
                 ContentUnavailableView.search(text: query)
             } else {
-                List(entries) { entry in
-                    HistoryRow(entry: entry, copy: { state.copy(entry.text) }, delete: { state.deleteHistory(entry) })
+                List {
+                    ForEach(days, id: \.day) { group in
+                        Section {
+                            ForEach(group.entries) { entry in
+                                HistoryRow(entry: entry, copy: { state.copy($0) }, delete: { delete(entry) })
+                            }
+                        } header: {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(title(for: group.day))
+                                Spacer()
+                                Text(plural(group.entries.count, "dictation"))
+                                    .fontWeight(.regular)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
                 .listStyle(.inset)
             }
         }
         .navigationTitle("History")
+        .navigationSubtitle(state.history.isEmpty ? "" : plural(state.history.count, "dictation"))
         .searchable(text: $query, prompt: "Search dictations")
         .toolbar {
             ToolbarItem {
@@ -325,188 +650,25 @@ private struct HistoryView: View {
     }
 }
 
-// MARK: - Cleanup
+// MARK: - Badge
 
-private struct ModelRow: View {
-    @ObservedObject var cleanup: CleanupManager
-    let model: CleanupModel
-    @State private var confirmRemove = false
-
-    var body: some View {
-        let state = cleanup.installs[model.id] ?? .notInstalled
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(model.name)
-                    if model == cleanup.recommended {
-                        Text("Suggested for this Mac")
-                            .font(.caption)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.15), in: Capsule())
-                            .foregroundStyle(Color.accentColor)
-                    }
-                }
-                Text(detail(state)).font(.callout).foregroundStyle(.secondary)
-                if case .downloading(let progress) = state {
-                    ProgressView(value: progress.fraction).controlSize(.small).padding(.top, 2)
-                }
-            }
-            Spacer(minLength: 12)
-            controls(state)
-        }
-        .confirmationDialog("Remove \(model.name)?", isPresented: $confirmRemove) {
-            Button("Remove", role: .destructive) { cleanup.remove(model) }
-        } message: {
-            Text("This frees \(size(model.sizeGB)). You can download it again later.")
-        }
-    }
-
-    private func size(_ gb: Double) -> String {
-        gb < 1 ? "\(Int((gb * 1000).rounded())) MB" : String(format: "%.1f GB", gb)
-    }
-
-    private func detail(_ state: CleanupManager.InstallState) -> String {
-        switch state {
-        case .downloading(let progress):
-            let received = ByteCountFormatter.string(fromByteCount: progress.received, countStyle: .file)
-            let total = ByteCountFormatter.string(fromByteCount: progress.total, countStyle: .file)
-            return "Downloading \(received) of \(total)"
-        case .failed(let message):
-            return "Download failed: \(message)"
-        case .installed:
-            return "\(model.summary) Installed, \(size(model.sizeGB))."
-        case .notInstalled:
-            return "\(model.summary) \(size(model.sizeGB)) download."
-        }
-    }
-
-    @ViewBuilder
-    private func controls(_ state: CleanupManager.InstallState) -> some View {
-        switch state {
-        case .notInstalled:
-            Button("Download") { cleanup.download(model, thenUse: true) }
-        case .failed:
-            Button("Try Again") { cleanup.download(model, thenUse: true) }
-        case .downloading:
-            Button("Cancel") { cleanup.cancelDownload(model) }
-        case .installed:
-            if cleanup.choice == model.id {
-                Label("In use", systemImage: "checkmark").foregroundStyle(.secondary)
-            } else {
-                Button("Use") { cleanup.use(model.id) }
-            }
-            Button("Remove", systemImage: "trash") { confirmRemove = true }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Remove this model from your Mac")
-        }
-    }
-}
-
-private struct CleanupView: View {
-    @ObservedObject var cleanup: CleanupManager
-    @State private var sample = "so um send the report to rahul no actually send it to priya by three thirty tomorrow"
-    @State private var result: CleanupManager.TestResult?
-    @State private var running = false
+/// A small capsule label, e.g. "In use" or "Recommended for this Mac".
+struct Badge: View {
+    let text: String
+    var systemImage: String?
+    var tint: Color = .accentColor
 
     var body: some View {
-        Form {
-            Section {
-                Toggle(isOn: $cleanup.enabled) {
-                    Text("Clean up dictation with AI")
-                    Text("Fixes punctuation, drops false starts, keeps only your correction when you change your mind, and writes numbers and times properly.")
-                }
-                .disabled(!cleanup.isUsable(cleanup.choice))
-                LabeledContent("You say") {
-                    Text("send it to rahul no actually send it to priya").foregroundStyle(.secondary)
-                }
-                LabeledContent("Utter types") { Text("Send it to Priya.") }
-            } footer: {
-                Text(status).frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            Section {
-                appleRow
-                ForEach(CleanupModel.catalog) { model in
-                    ModelRow(cleanup: cleanup, model: model)
-                }
-            } header: {
-                Text("Model")
-            } footer: {
-                Text("This Mac has an \(cleanup.chip) chip, \(Int(cleanup.memoryGB.rounded())) GB of memory and \(Int(cleanup.freeDiskGB)) GB of free space. Downloading saves the model's files from Hugging Face into Utter's folder on this Mac. It happens once; after that cleanup works offline and nothing you say leaves your Mac. Remove a model at any time to get the space back.")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            Section("Try it") {
-                TextField("Something you might say", text: $sample, axis: .vertical)
-                    .lineLimit(2...4)
-                    .labelsHidden()
-                LabeledContent {
-                    Button(running ? "Cleaning…" : "Clean Up") {
-                        running = true
-                        result = nil
-                        Task {
-                            result = await cleanup.run(sample)
-                            running = false
-                        }
-                    }
-                    .disabled(running || !cleanup.isUsable(cleanup.choice))
-                } label: {
-                    if let result {
-                        Text(result.accepted ? result.output : "Left unchanged")
-                        Text(result.accepted
-                            ? String(format: "Took %.1f seconds.", result.seconds)
-                            : "The model's answer strayed too far from what was said, so Utter kept the original.")
-                    } else {
-                        Text("Result appears here").foregroundStyle(.secondary)
-                    }
-                }
-            }
+        HStack(spacing: 3) {
+            if let systemImage { Image(systemName: systemImage).font(.caption2.weight(.bold)) }
+            Text(text)
         }
-        .formStyle(.grouped)
-        .navigationTitle("Cleanup")
-        .onAppear { cleanup.refreshApple() }
-    }
-
-    private var status: String {
-        if !cleanup.isUsable(cleanup.choice), cleanup.installs.values.contains(.installed) || cleanup.appleStatus == .available {
-            return "Press Use on a model below to turn this on."
-        }
-        if !cleanup.isUsable(cleanup.choice) {
-            return "Choose a model below to turn this on. \(cleanup.recommended.name) is a good fit for this Mac: press Download and Utter sets everything up."
-        }
-        if cleanup.isLoadingModel { return "Loading \(cleanup.choiceName)…" }
-        if let error = cleanup.lastError { return "Could not load \(cleanup.choiceName): \(error)" }
-        return cleanup.enabled ? "On, using \(cleanup.choiceName)." : "Off. Dictation is typed as heard."
-    }
-
-    private var appleRow: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Apple Intelligence")
-                switch cleanup.appleStatus {
-                case .available:
-                    Text("Built into macOS. Nothing to download.").font(.callout).foregroundStyle(.secondary)
-                case .unavailable(let reason):
-                    Text("Built into macOS. \(reason)").font(.callout).foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 12)
-            if cleanup.appleStatus == .available {
-                if cleanup.choice == CleanupManager.appleChoice {
-                    Label("In use", systemImage: "checkmark").foregroundStyle(.secondary)
-                } else {
-                    Button("Use") { cleanup.use(CleanupManager.appleChoice) }
-                }
-            } else {
-                Button("Open Settings") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-            }
-        }
+        .font(.caption.weight(.medium))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(tint.opacity(0.14), in: Capsule())
+        .foregroundStyle(tint)
+        .fixedSize()
     }
 }
 
@@ -514,11 +676,10 @@ private struct CleanupView: View {
 
 private struct SettingsView: View {
     @ObservedObject var state: AppState
-    @State private var confirmReset = false
 
     var body: some View {
         Form {
-            Section("Dictation") {
+            Section {
                 Picker("Hold to dictate", selection: $state.hotkey) {
                     ForEach(HotkeyChoice.allCases) { Text($0.title).tag($0) }
                 }
@@ -530,52 +691,55 @@ private struct SettingsView: View {
                     Text("Remove filler words")
                     Text("Leaves out “um” and “uh”.")
                 }
+            } header: {
+                Text("Dictation")
             }
             Section {
-                Picker("Model", selection: $state.engineID) {
-                    ForEach(EngineRegistry.all, id: \.id) { Text($0.displayName).tag($0.id) }
+                Picker("Position", selection: $state.indicatorPosition) {
+                    ForEach(IndicatorPosition.allCases) { Text($0.title).tag($0) }
                 }
-            } header: {
-                Text("Speech model")
-            } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(EngineRegistry.engine(id: state.engineID).summary)
-                    if !state.engineReady { Text(state.engineStatus).foregroundStyle(.primary) }
+                Toggle(isOn: $state.showIdleIndicator) {
+                    Text("Show Utter when idle")
+                    Text("A small pill stays on screen. Hover it for a hint; click it to dictate hands-free.")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Section("While listening") {
                 Toggle(isOn: $state.showLiveText) {
                     Text("Show words as you speak")
-                    Text("Adds the live transcript to the indicator at the bottom of the screen.")
+                    Text("Adds the live transcript to the indicator.")
+                }
+            } header: {
+                Text("Indicator")
+            } footer: {
+                if state.indicatorPosition == .notch {
+                    Text("On a screen without a notch, the indicator sits at the top centre instead.")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             Section("General") {
+                Picker("Appearance", selection: $state.appearance) {
+                    ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
                 Toggle("Open at login", isOn: $state.launchAtLogin)
                 Toggle(isOn: $state.saveHistory) {
                     Text("Keep dictation history")
                     Text("Saved on this Mac only.")
                 }
-                LabeledContent {
-                    Button("Reset…") { confirmReset = true }
-                } label: {
-                    Text("Statistics")
-                    Text("\(state.stats.dictations.formatted()) dictations counted.")
-                }
             }
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
-        .confirmationDialog("Reset all statistics?", isPresented: $confirmReset) {
-            Button("Reset", role: .destructive) { state.resetStats() }
-        }
     }
 }
 
 // MARK: - Root
 
-private enum Page: String, CaseIterable, Identifiable {
-    case home = "Home", history = "History", cleanup = "Cleanup", settings = "Settings"
+extension Notification.Name {
+    /// Posted with a `Page` to switch the open window to it (View menu, Settings…).
+    static let utterShowPage = Notification.Name("UtterShowPage")
+}
+
+enum Page: String, CaseIterable, Identifiable {
+    case home = "Home", history = "History", models = "Models", system = "System", settings = "Settings"
 
     var id: String { rawValue }
 
@@ -583,7 +747,8 @@ private enum Page: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "house"
         case .history: return "clock"
-        case .cleanup: return "wand.and.sparkles"
+        case .models: return "waveform"
+        case .system: return "memorychip"
         case .settings: return "gearshape"
         }
     }
@@ -599,15 +764,46 @@ private struct RootView: View {
                 Label(item.rawValue, systemImage: item.icon).tag(item)
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+            .safeAreaInset(edge: .bottom, spacing: 0) { sidebarStatus }
         } detail: {
             switch page ?? .home {
-            case .home: HomeView(state: state, showHistory: { page = .history })
+            case .home: HomeView(state: state, cleanup: CleanupManager.shared, open: { page = $0 })
             case .history: HistoryView(state: state)
-            case .cleanup: CleanupView(cleanup: CleanupManager.shared)
+            case .models: ModelsView(state: state, cleanup: CleanupManager.shared)
+            case .system: SystemView(state: state, cleanup: CleanupManager.shared, open: { page = $0 })
             case .settings: SettingsView(state: state)
             }
         }
         .frame(minWidth: 760, minHeight: 520)
+        .onReceive(NotificationCenter.default.publisher(for: .utterShowPage)) { note in
+            if let target = note.object as? Page { page = target }
+        }
+    }
+
+    /// Always-visible answer to "will dictation work right now?".
+    private var sidebarStatus: some View {
+        let tone: StatusLabel.Tone
+        let text: String
+        if !state.permissionsOK {
+            (tone, text) = (.warning, "Setup needed")
+        } else if state.isRecording {
+            (tone, text) = (.problem, state.isLocked ? "Listening hands-free" : "Listening")
+        } else if state.engineUnloaded {
+            (tone, text) = (.off, "Model unloaded")
+        } else {
+            (tone, text) = (state.engineTone, state.engineReady ? "Ready" : "Loading model…")
+        }
+        return VStack(alignment: .leading, spacing: 2) {
+            StatusLabel(tone: tone, text: text)
+                .font(.callout.weight(.medium))
+            Text("Hold \(state.hotkey.title) to dictate")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 18)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 }
 
@@ -615,6 +811,7 @@ private struct RootView: View {
 @MainActor
 final class MainWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
+    private static let frameName = "UtterMainWindow"
 
     func show(page: String? = nil, appearance: NSAppearance? = nil) {
         if window == nil {
@@ -629,17 +826,64 @@ final class MainWindow: NSObject, NSWindowDelegate {
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.appearance = appearance
-            let start = page.flatMap { name in Page.allCases.first { $0.rawValue.lowercased() == name.lowercased() } } ?? .home
+            let start = page.flatMap(Self.route) ?? .home
             window.contentViewController = NSHostingController(rootView: RootView(state: AppState.shared, page: start))
             window.setContentSize(NSSize(width: 820, height: 640))
-            window.center()
+            // Reopen where it was left, at the size it was left.
+            if !window.setFrameUsingName(Self.frameName) { window.center() }
+            window.setFrameAutosaveName(Self.frameName)
             self.window = window
+        } else if let page, let target = Self.route(page) {
+            NotificationCenter.default.post(name: .utterShowPage, object: target)
         }
         AppState.shared.watchPermissions()
         // Show in the Dock and Cmd-Tab only while the window is open.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        SnapshotHold.wait()
+    }
+
+    /// A page name, optionally followed by a Models tab and the Add sheet:
+    /// "models", "models/cleanup", "models/speech/add", "models/cleanup/add:owner/name".
+    /// The last form opens the sheet and checks that model (used by `--snapshot`).
+    private static func route(_ spec: String) -> Page? {
+        let parts = spec.split(separator: "/", maxSplits: 2).map(String.init)
+        guard let first = parts.first,
+              let page = Page.allCases.first(where: { $0.rawValue.lowercased() == first.lowercased() })
+        else { return nil }
+        if page == .models, parts.count > 1 {
+            if let tab = ModelsTab(rawValue: parts[1].lowercased()) { AppState.shared.modelsTab = tab }
+            if parts.count > 2, parts[2].hasPrefix("add") {
+                let text = String(parts[2].dropFirst(3).drop { $0 == ":" })
+                AppState.shared.addModelRequest = text
+                SnapshotHold.expected = !text.isEmpty
+            }
+        }
+        return page
+    }
+
+    /// Debug aid for `--snapshot`: a taller window shows a whole page.
+    func resize(height: CGFloat) {
+        window?.setContentSize(NSSize(width: 820, height: height))
+    }
+
+    /// Debug aid for `--snapshot --scroll-end`: scroll the page to its end.
+    func scrollToEnd() { scroll(to: 1) }
+
+    /// Debug aid for `--snapshot --scroll 0.5`: scroll the page part of the way down (0 top, 1 end).
+    func scroll(to fraction: CGFloat) {
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+        }
+        guard let content = window?.contentView else { return }
+        for scroll in scrollViews(in: content) {
+            guard let document = scroll.documentView else { continue }
+            let end = max(0, document.frame.height - scroll.contentView.bounds.height)
+            let y = document.isFlipped ? end * fraction : end * (1 - fraction)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -647,14 +891,43 @@ final class MainWindow: NSObject, NSWindowDelegate {
     }
 
     /// Debug aid: capture this app's own window as composited on screen and write a PNG.
+    /// An open sheet is written next to it as "<name>-sheet.png".
     func snapshot(to path: String) {
         guard let window else { return }
         typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
         let capture = unsafeBitCast(symbol, to: Capture.self)
-        // optionIncludingWindow = 8; boundsIgnoreFraming | bestResolution = 1 | 8
-        guard let image = capture(.null, 8, UInt32(window.windowNumber), 9)?.takeRetainedValue() else { return }
-        let rep = NSBitmapImageRep(cgImage: image)
-        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        func write(_ window: NSWindow, to path: String) {
+            // optionIncludingWindow = 8; boundsIgnoreFraming | bestResolution = 1 | 8
+            guard let image = capture(.null, 8, UInt32(window.windowNumber), 9)?.takeRetainedValue() else { return }
+            let rep = NSBitmapImageRep(cgImage: image)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        }
+        write(window, to: path)
+        if let sheet = window.attachedSheet {
+            let base = path.hasSuffix(".png") ? String(path.dropLast(4)) : path
+            write(sheet, to: base + "-sheet.png")
+        }
+    }
+}
+
+/// Debug aid for `--snapshot`: lets the Add sheet's model check finish before the capture.
+/// `show(page:)` runs from applicationDidFinishLaunching, outside any main-queue block, so
+/// waiting there still lets main-actor work (the check) run; the capture is scheduled after it.
+@MainActor
+enum SnapshotHold {
+    /// A check will start once the page appears.
+    static var expected = false
+    /// A check is running.
+    static var busy = false { didSet { if busy { started = true } } }
+    private static var started = false
+
+    static func wait() {
+        guard expected, CommandLine.arguments.contains("--snapshot"), !CommandLine.arguments.contains("--no-wait") else { return }
+        expected = false
+        let deadline = Date().addingTimeInterval(20)
+        while (!started || busy), Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
     }
 }
