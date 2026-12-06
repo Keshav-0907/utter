@@ -193,6 +193,18 @@ struct OnboardingView: View {
             if !state.axTrusted {
                 Text("Find Utter in the list and turn it on. This page updates by itself.")
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                // System Settings sometimes leaves a newly installed app out of the list.
+                VStack(spacing: 8) {
+                    Text("Not in the list? Click + under it and choose Utter, or drag Utter in from Finder.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Show Utter in Finder", systemImage: "folder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.top, 4)
             }
         }
     }

@@ -270,7 +270,7 @@ final class CleanupManager: ObservableObject {
         return await run(text).output
     }
 
-    /// Runs cleanup regardless of the on/off switch (for the "Try it" box) and reports what happened.
+    /// Runs cleanup with the chosen model and reports what happened.
     func run(_ text: String) async -> TestResult {
         let started = Date()
         func result(_ output: String, accepted: Bool) -> TestResult {

@@ -303,62 +303,6 @@ private struct CleanupCard: View {
     }
 }
 
-/// Runs the chosen cleanup model on a sentence you type, to see what it does.
-private struct CleanupTryIt: View {
-    @ObservedObject var cleanup: CleanupManager
-    @State private var sample = "so um send the report to rahul no actually send it to priya by three thirty tomorrow"
-    @State private var result: CleanupManager.TestResult?
-    @State private var running = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Try cleanup") {
-                if cleanup.isUsable(cleanup.choice) { Text("With \(cleanup.choiceName)") }
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    TextField("Something you might say", text: $sample, axis: .vertical)
-                        .lineLimit(1...3)
-                        .textFieldStyle(.roundedBorder)
-                    Button(running ? "Cleaning…" : "Clean Up") {
-                        running = true
-                        result = nil
-                        Task {
-                            result = await cleanup.run(sample)
-                            running = false
-                        }
-                    }
-                    .disabled(running || sample.isEmpty || !cleanup.isUsable(cleanup.choice))
-                }
-                outcome
-            }
-            .grouped(padding: 14)
-        }
-    }
-
-    @ViewBuilder
-    private var outcome: some View {
-        if let result {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(result.accepted ? result.output : "Left unchanged")
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(result.accepted
-                    ? String(format: "Took %.1f seconds.", result.seconds)
-                    : "The model's answer strayed too far from what was said, so Utter kept the original.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-        } else if running {
-            StatusLabel(tone: .busy, text: "Cleaning up…").font(.callout).foregroundStyle(.secondary)
-        } else {
-            Text(cleanup.isUsable(cleanup.choice) ? "The result appears here." : "Choose a cleanup model above first.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
 // MARK: - Memory advice
 
 /// Shown when the chosen models together are heavy for this Mac's memory.
@@ -512,7 +456,6 @@ struct ModelsView: View {
                 }
                 AddModelRow(hint: "Instruction-tuned text models in MLX format.") { openAdd() }
             }
-            CleanupTryIt(cleanup: cleanup)
         }
     }
 
