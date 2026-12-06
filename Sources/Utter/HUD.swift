@@ -796,6 +796,21 @@ final class HUD {
         }
     }
 
+    /// Where a notice attached to the indicator should point: the middle of the indicator's
+    /// edge that faces into the screen, and whether the notice hangs below it (or sits above).
+    /// Leaves room under the notch for the live-text strip, so the two never overlap.
+    func noticeAnchor() -> (point: NSPoint, below: Bool) {
+        let frame = panel.frame
+        switch model.layout {
+        case .notch(_, let height):
+            return (NSPoint(x: frame.midX, y: frame.maxY - height - 30), true)
+        case .top:
+            return (NSPoint(x: frame.midX, y: frame.maxY - Metrics.shadowRoom - Metrics.pillHeight), true)
+        case .bottom:
+            return (NSPoint(x: frame.midX, y: frame.minY + Metrics.shadowRoom + Metrics.pillHeight), false)
+        }
+    }
+
     /// The camera notch of a screen, in screen coordinates, or nil when it has none.
     private static func notch(of screen: NSScreen) -> NSRect? {
         guard screen.safeAreaInsets.top > 0,
