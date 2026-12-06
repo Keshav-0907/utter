@@ -154,6 +154,10 @@ func cleanupTest(_ choice: String, text: String?) async -> Int32 {
     do {
         let engine: CleanupEngine
         if choice == "apple" {
+            guard #available(macOS 26, *) else {
+                print("Apple Intelligence needs macOS 26 or later")
+                return 1
+            }
             print("apple availability: \(AppleCleanupEngine.availability)")
             engine = AppleCleanupEngine()
         } else {

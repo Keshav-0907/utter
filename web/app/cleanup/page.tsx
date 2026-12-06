@@ -68,7 +68,7 @@ const decisions = [
 ];
 
 const models = [
-  ["Apple Intelligence", "Nothing to download", "Not measured yet", "Built into macOS. Needs Apple Intelligence switched on."],
+  ["Apple Intelligence", "Nothing to download", "Not measured yet", "Built into macOS 26 and later. Needs Apple Intelligence switched on."],
   ["Qwen3 0.6B", "350 MB", "Fastest", "Punctuation and capitals. Misses most corrections."],
   ["Qwen3 1.7B", "1.0 GB", "About 0.7 s", "Handles corrections and numbers. The default for a 16 GB Mac. 22 of 28 tests right."],
   ["Qwen3 4B", "2.3 GB", "About 2.3 s", "A little more accurate, and slower. 26 of 28 tests right. The default from 24 GB."],

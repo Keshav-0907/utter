@@ -3,6 +3,8 @@ import Speech
 
 /// Apple's on-device SpeechAnalyzer / SpeechTranscriber (macOS 26+). No download
 /// managed by us: the OS owns the model assets.
+/// Needs macOS 26: SpeechAnalyzer is new there. On older systems the app lists only the other models.
+@available(macOS 26, *)
 final class AppleSpeechEngine: TranscriptionEngine {
     let id = "apple-speech"
     let displayName = "Apple Speech (built-in)"

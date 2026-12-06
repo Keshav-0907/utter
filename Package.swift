@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Utter",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v15)],
     dependencies: [
         // 3.31.4 runs Gemma 4, and is the exact version speech-swift pins, so the two share one MLX.
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.31.4"),

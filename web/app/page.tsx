@@ -38,7 +38,7 @@ const compare: [string, string, string, string][] = [
 
 /** The speech models, as the app's Models page lists them. Measured on an M4 with 16 GB. */
 const speechModels = [
-  ["Apple Speech", "Built in", "None", "Part of macOS. Words appear as you speak and it adds nothing to Utter's memory."],
+  ["Apple Speech", "Built in", "None", "Part of macOS 26 and later. Words appear as you speak and it adds nothing to Utter's memory."],
   ["Parakeet", "450 MB", "0.7 GB", "The default. English, very fast and very accurate: 16 seconds of speech in about 0.15 s."],
   ["Qwen3-ASR 1.7B", "2.4 GB", "1.9 GB", "The most accurate. It transcribes while you speak, so even a long dictation is done about a second after you stop."],
 ];
@@ -378,7 +378,7 @@ export default async function Home() {
             </a>
           </div>
           <p className="closing-note">
-            For macOS 26 or later on Apple silicon. Utter is not yet notarized by Apple, so the first time you
+            For macOS 15 or later on Apple silicon. Utter is not yet notarized by Apple, so the first time you
             open it, go to System Settings, then Privacy &amp; Security, and choose Open Anyway.
           </p>
         </Reveal>

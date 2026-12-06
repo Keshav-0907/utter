@@ -74,6 +74,10 @@ final class CleanupManager: ObservableObject {
     }
 
     func refreshApple() {
+        guard #available(macOS 26, *) else {
+            appleStatus = .unavailable("Needs macOS 26 or later.")
+            return
+        }
         switch AppleCleanupEngine.availability {
         case .available:
             appleStatus = .available
@@ -90,6 +94,7 @@ final class CleanupManager: ObservableObject {
 
     /// False when this Mac can never run Apple Intelligence, so the Models page does not offer it.
     var appleSupported: Bool {
+        guard #available(macOS 26, *) else { return false }
         if case .unavailable(.deviceNotEligible) = AppleCleanupEngine.availability { return false }
         return true
     }
@@ -189,6 +194,7 @@ final class CleanupManager: ObservableObject {
         if let engine, engineChoice == choice { return engine }
         let created: CleanupEngine
         if choice == Self.appleChoice {
+            guard #available(macOS 26, *) else { return nil }
             created = AppleCleanupEngine()
         } else if let model = CleanupModel.all.first(where: { $0.id == choice }) {
             created = MLXCleanupEngine(model: model)

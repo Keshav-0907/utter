@@ -21,13 +21,13 @@ open it and drag Utter onto Applications.
 
 The build is not notarized by Apple yet, so the first launch is blocked: open
 **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Utter.
-Then grant Microphone and Accessibility access when asked. Requires macOS 26 or later on Apple silicon.
+Then grant Microphone and Accessibility access when asked. Requires macOS 15 or later on Apple silicon. Apple Speech and Apple Intelligence need macOS 26.
 
 ## Building from source
 
 Requirements:
 
-- macOS 26 or later on Apple silicon
+- macOS 15 or later on Apple silicon (Apple Speech and Apple Intelligence cleanup need macOS 26)
 - Xcode 26 with the Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`)
 
 ```sh

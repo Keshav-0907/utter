@@ -390,7 +390,7 @@ struct MemoryAdvice: View {
                 } else {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("These two models are heavy for this Mac").font(.body.weight(.medium))
-                        Text("Qwen3-ASR and \(model.name) together take about \(String(format: "%.1f", 1.9 + model.memoryGB)) GB of this Mac's \(Int(MacSpecs.current.memoryGB.rounded())) GB. If other apps feel slow, use Parakeet for speech, or Qwen3 1.7B or Apple Intelligence for cleanup.")
+                        Text("Qwen3-ASR and \(model.name) together take about \(String(format: "%.1f", 1.9 + model.memoryGB)) GB of this Mac's \(Int(MacSpecs.current.memoryGB.rounded())) GB. If other apps feel slow, use Parakeet for speech, or \(cleanup.appleSupported ? "Qwen3 1.7B or Apple Intelligence" : "Qwen3 1.7B") for cleanup.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

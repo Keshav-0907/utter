@@ -88,11 +88,12 @@ final class AudioRelay: @unchecked Sendable {
 /// Engines are created once and kept, because the app compares them by identity.
 /// Changed only from the main thread (the Models page).
 enum EngineRegistry {
-    private static let builtIn: [TranscriptionEngine] = [
-        AppleSpeechEngine(),
-        ParakeetEngine(),
-        Qwen3ASREngine(),
-    ]
+    /// Apple Speech needs macOS 26; on macOS 15 the list starts with Parakeet.
+    private static let builtIn: [TranscriptionEngine] = {
+        var engines: [TranscriptionEngine] = []
+        if #available(macOS 26, *) { engines.append(AppleSpeechEngine()) }
+        return engines + [ParakeetEngine(), Qwen3ASREngine()]
+    }()
     private static var custom: [TranscriptionEngine] = CustomModels.speech.map(makeEngine)
 
     static var all: [TranscriptionEngine] { builtIn + custom }

@@ -350,6 +350,8 @@ final class CleanupMemo: @unchecked Sendable {
 
 // MARK: - Apple's built-in model
 
+/// Needs macOS 26 (Foundation Models). On older systems Apple Intelligence is not offered.
+@available(macOS 26, *)
 final class AppleCleanupEngine: CleanupEngine {
     static var availability: SystemLanguageModel.Availability { SystemLanguageModel.default.availability }
 

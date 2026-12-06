@@ -78,7 +78,7 @@ jobs:
              Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to Utter.
           4. Grant Microphone and Accessibility access when Utter asks.
 
-          Requires macOS 26 or later on Apple silicon.
+          Requires macOS 15 or later on Apple silicon. Apple Speech and Apple Intelligence need macOS 26.
 
           After updating to a new build, macOS asks for Accessibility access again; remove the old Utter
           entry in **Privacy & Security → Accessibility** and add the new one.
