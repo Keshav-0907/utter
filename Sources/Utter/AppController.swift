@@ -96,11 +96,33 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.watchPermissions()
         dictation.prepareEngine()
         CleanupManager.shared.prepare()
+        watchOtherDictationApps()
 
         // Opened by hand: show the window. Started at login with everything set up: stay in the menu bar.
         let launchedAtLogin = NSAppleEventManager.shared().currentAppleEvent?
             .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         if !launchedAtLogin || !state.permissionsOK { mainWindow.show() }
+    }
+
+    /// Another dictation app on the same key (Wispr Flow on Fn, say) takes the key before Utter
+    /// sees it, so Utter would never start and never get the chance to warn. Check when Utter
+    /// starts and whenever a dictation app opens or quits, not only when a dictation begins.
+    private func watchOtherDictationApps() {
+        state.refreshKeyClash()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.dictation.checkForOtherDictationApps() }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            center.publisher(for: name)
+                .compactMap { ($0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier }
+                .filter { OtherDictationApps.known[$0] != nil }
+                // Give the app a moment to start before reading its settings.
+                .delay(for: .seconds(2), scheduler: RunLoop.main)
+                .sink { [weak self] _ in
+                    self?.state.refreshKeyClash()
+                    self?.dictation.checkForOtherDictationApps()
+                }
+                .store(in: &observers)
+        }
     }
 
     /// Opening the app again (Spotlight, Finder, Dock) brings the window back.

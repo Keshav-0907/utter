@@ -106,9 +106,33 @@ final class DictationController {
 
     // MARK: Hotkey events
 
+    /// Warns when another dictation app is open that may hold Utter's key. Run without waiting for a
+    /// dictation, because an app that takes the key first means Utter never starts one.
+    func checkForOtherDictationApps() {
+        guard state == .idle else { return }
+        conflictNotice.check(anchor: ConflictNotice.notchAnchor())
+    }
+
+    /// Another open dictation app whose own settings show it uses Utter's key. It takes the key
+    /// too, so both would type what you say.
+    private var appHoldingKey: OtherDictationApps.App? {
+        let key = AppState.shared.hotkey
+        guard let other = OtherDictationApps.running(ignoring: AppState.shared.ignoredDictationApps, choice: key),
+              OtherDictationApps.sharesKey(other, with: key) == true
+        else { return nil }
+        return other
+    }
+
     func hotkeyDown() {
         switch state {
         case .idle:
+            // The other app is dictating on this press already. Starting too would type everything
+            // twice, so point out the clash at the notch instead, every time it happens.
+            if let other = appHoldingKey {
+                NSLog("Utter: %@ also uses this key; not starting a second dictation", other.name)
+                conflictNotice.check(anchor: ConflictNotice.notchAnchor(), always: true)
+                return
+            }
             begin()
         case .starting, .recording:
             if awaitingSecondTap {
@@ -214,7 +238,7 @@ final class DictationController {
         // indicator to open so the notice can hang from it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self else { return }
-            self.conflictNotice.check(anchor: self.hud.noticeAnchor())
+            self.conflictNotice.check(anchor: ConflictNotice.notchAnchor())
         }
         // Load the cleanup model while you speak so it is ready on release.
         CleanupManager.shared.prepare()

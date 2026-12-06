@@ -94,7 +94,16 @@ final class AppState: ObservableObject {
     /// The speech model was freed to save memory; the next dictation loads it again.
     @Published var engineUnloaded = false
 
-    @Published var hotkey = Settings.hotkey { didSet { Settings.hotkey = hotkey; onHotkeyChange?(hotkey) } }
+    @Published var hotkey = Settings.hotkey { didSet { Settings.hotkey = hotkey; onHotkeyChange?(hotkey); refreshKeyClash() } }
+    /// Another dictation app that is open now and may hold the same key; `keyClashCertain` when its
+    /// own settings confirm it. Shown under the key in Settings.
+    @Published private(set) var keyClash: OtherDictationApps.App?
+    @Published private(set) var keyClashCertain = false
+
+    func refreshKeyClash() {
+        keyClash = OtherDictationApps.running(ignoring: [], choice: hotkey)
+        keyClashCertain = keyClash.map { OtherDictationApps.sharesKey($0, with: hotkey) == true } ?? false
+    }
     @Published var engineID = Settings.engineID { didSet { Settings.engineID = engineID; onEngineChange?(engineID) } }
     @Published var removeFillers = Settings.removeFillers { didSet { Settings.removeFillers = removeFillers } }
     @Published var showLiveText = Settings.showLiveText { didSet { Settings.showLiveText = showLiveText } }

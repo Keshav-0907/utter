@@ -61,8 +61,16 @@ final class HotkeyMonitor {
 
     init(choice: HotkeyChoice) { self.choice = choice }
 
+    /// Listens where key presses enter macOS, before any app. Another dictation app (Wispr Flow,
+    /// say) can take a key in its own event tap so later listeners never see it; listening here,
+    /// Utter still notices the press and can tell you which app has the key. Listen-only, so it
+    /// never holds up or changes a key press.
+    private var tap: CFMachPort?
+
     func start() {
-        guard monitors.isEmpty else { return }
+        guard monitors.isEmpty, tap == nil else { return }
+        if startTap() { return }
+        NSLog("Utter: could not listen at the keyboard; falling back to the app event monitor")
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] in self?.handle($0) }) {
             monitors.append(global)
@@ -73,6 +81,29 @@ final class HotkeyMonitor {
         }) {
             monitors.append(local)
         }
+    }
+
+    private func startTap() -> Bool {
+        let mask = CGEventMask(1 << CGEventType.flagsChanged.rawValue) | CGEventMask(1 << CGEventType.keyDown.rawValue)
+        let callback: CGEventTapCallBack = { _, type, event, info in
+            guard let info else { return Unmanaged.passUnretained(event) }
+            let monitor = Unmanaged<HotkeyMonitor>.fromOpaque(info).takeUnretainedValue()
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let tap = monitor.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            } else if let nsEvent = NSEvent(cgEvent: event) {
+                monitor.handle(nsEvent)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+        guard let tap = CGEvent.tapCreate(
+            tap: .cghidEventTap, place: .headInsertEventTap, options: .listenOnly,
+            eventsOfInterest: mask, callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque())
+        else { return false }
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        self.tap = tap
+        return true
     }
 
     private func handle(_ event: NSEvent) {

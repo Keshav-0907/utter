@@ -683,6 +683,17 @@ private struct SettingsView: View {
                 Picker("Hold to dictate", selection: $state.hotkey) {
                     ForEach(HotkeyChoice.allCases) { Text($0.title).tag($0) }
                 }
+                if let other = state.keyClash {
+                    Label {
+                        Text(state.keyClashCertain
+                            ? "\(other.name) is open and also uses \(state.hotkey.title). It takes the key first, so Utter does not hear it. Choose another key here, or change it in \(other.name)."
+                            : "\(other.name) is open. If it also uses \(state.hotkey.title), the two apps clash. Choose another key if Utter does not respond.")
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                }
                 Toggle(isOn: $state.doubleTapLock) {
                     Text("Double-tap for hands-free")
                     Text("Keeps listening until you tap the key again.")
@@ -736,6 +747,7 @@ private struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+        .onAppear { state.refreshKeyClash() }
     }
 
     /// "Wispr Flow and Willow": the apps the conflict notice was turned off for.

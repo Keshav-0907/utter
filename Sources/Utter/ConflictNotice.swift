@@ -16,6 +16,8 @@ final class ConflictNoticeModel: ObservableObject {
 
     @Published var phase: Phase = .hidden
     @Published var current: HotkeyChoice = .rightOption
+    /// The other app's settings show it uses the same key, so it takes the key before Utter.
+    @Published var certain = false
     /// The notice hangs below the indicator (notch, top) rather than sitting above it (bottom).
     @Published var below = true
     var icon: NSImage?
@@ -156,10 +158,12 @@ private struct ConflictNoticeView: View {
             HStack(alignment: .top, spacing: 11) {
                 appIcon
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(app.name) is also open")
+                    Text(model.certain ? "\(app.name) also uses \(model.current.title)" : "\(app.name) is also open")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
-                    Text("If it listens for \(model.current.title) too, both apps will type what you say. Choose another key for Utter.")
+                    Text(model.certain
+                        ? "It takes the key before Utter can, so Utter does not hear you. Choose another key for Utter."
+                        : "If it listens for \(model.current.title) too, both apps will type what you say. Choose another key for Utter.")
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.68))
                         .fixedSize(horizontal: false, vertical: true)
@@ -266,9 +270,14 @@ final class ConflictNotice {
 
     /// Called as a dictation starts. Shows the notice if another dictation app is running and
     /// it was not already dismissed for that run of it. `anchor` is where the indicator is.
-    func check(anchor: (point: NSPoint, below: Bool)) {
-        guard showing == nil, let other = OtherDictationApps.running(ignoring: AppState.shared.ignoredDictationApps) else { return }
-        if dismissed[other.bundleID] == other.processID { return }
+    /// `always` shows it even if it was dismissed for this run of the other app: used when you
+    /// press the key and the other app takes it, so the press is never silently lost.
+    func check(anchor: (point: NSPoint, below: Bool), always: Bool = false) {
+        let key = AppState.shared.hotkey
+        guard showing == nil,
+              let other = OtherDictationApps.running(ignoring: AppState.shared.ignoredDictationApps, choice: key)
+        else { return }
+        if !always, dismissed[other.bundleID] == other.processID { return }
         NSLog("Utter: %@ is running and may share the dictation key", other.name)
         show(.asking(other), app: other, anchor: anchor)
     }
@@ -277,6 +286,7 @@ final class ConflictNotice {
         generation += 1
         showing = app
         model.current = AppState.shared.hotkey
+        model.certain = OtherDictationApps.sharesKey(app, with: model.current) == true
         model.icon = OtherDictationApps.icon(for: app)
         model.below = anchor.below
         model.phase = phase
@@ -292,6 +302,15 @@ final class ConflictNotice {
             .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])
         hide(after: 20)
+    }
+
+    /// Just under the notch, or under the menu bar's middle on a screen without one, wherever the
+    /// indicator is: the notice about another dictation app always appears in the same place.
+    static func notchAnchor() -> (point: NSPoint, below: Bool) {
+        let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
+        let frame = screen.frame
+        let top = screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : frame.maxY - screen.visibleFrame.maxY
+        return (NSPoint(x: frame.midX, y: frame.maxY - top), true)
     }
 
     /// Sizes the panel to the bubble and centres its pointer on the indicator.
