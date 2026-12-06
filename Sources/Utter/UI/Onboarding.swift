@@ -439,6 +439,7 @@ private struct OnboardingPractice: View {
 final class OnboardingWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     var onClose: (() -> Void)?
+    var isOpen: Bool { window != nil }
 
     func show() {
         if let window {

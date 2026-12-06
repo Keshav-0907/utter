@@ -75,7 +75,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.dictation.unloadEngineIfIdle()
             Task { await MLXGate.shared.releaseUnusedMemory() }
         }
-        state.onShowWindow = { [weak self] page in self?.mainWindow.show(page: page.rawValue) }
+        state.onShowWindow = { [weak self] page in self?.showMain(page: page.rawValue) }
         state.onShowTour = { [weak self] in self?.showTour() }
         state.onLoadEngine = { [weak self] in
             guard let self, !self.state.engineReady else { return }
@@ -149,8 +149,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opening the app again (Spotlight, Finder, Dock) brings the window back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        mainWindow.show()
+        showMain()
         return false
+    }
+
+    /// Opens the main window, unless the first-run tour is still going: then the tour comes to
+    /// the front instead, so nothing (a reopen from Finder after Open Anyway, a click on the
+    /// indicator) covers it. The main window opens once the tour is finished or skipped.
+    private func showMain(page: String? = nil) {
+        if onboarding.isOpen, !Settings.onboardingDone {
+            onboarding.show()
+        } else {
+            mainWindow.show(page: page)
+        }
     }
 
     // MARK: Freeing the speech model ("Keep AI models loaded")
@@ -241,11 +252,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
-    @objc private func showWindow() { mainWindow.show() }
+    @objc private func showWindow() { showMain() }
 
     /// View menu and Settings…: open the window at a page.
     @objc private func showPage(_ sender: NSMenuItem) {
-        mainWindow.show(page: sender.representedObject as? String)
+        showMain(page: sender.representedObject as? String)
     }
 
     @objc private func openHelp() {
