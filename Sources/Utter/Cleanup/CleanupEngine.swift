@@ -3,6 +3,7 @@ import FoundationModels
 import MLX
 import MLXLLM
 import MLXLMCommon
+import Tokenizers
 
 /// Rewrites a raw transcript into clean written text. Add a backend by implementing this.
 protocol CleanupEngine: AnyObject {
@@ -93,6 +94,27 @@ enum CleanupGuard {
         let ratio = Double(cleanedWords.count) / Double(rawWords.count)
         guard ratio <= 1.3 + 3.0 / Double(rawWords.count), ratio >= 0.4 else { return false }
 
+        // A self-correction ("A, no B") is the one case where words and numbers may go missing.
+        let corrects = rawWords.enumerated().contains { index, word in
+            CleanupPipeline.correctionWords.contains(word) || (word == "mean" && index > 0 && rawWords[index - 1] == "i")
+        }
+
+        // Numbers may be rewritten ("one point five" -> "1.5") but never changed or invented:
+        // a wrong number reads perfectly well, so nobody would notice it.
+        guard SpokenNumbers.agree(raw: raw, cleaned: cleaned, allowDropping: corrects) else { return false }
+
+        // Without a correction, cleanup only removes fillers, stutters and the odd false start.
+        // Losing more than that means the model summarised or rewrote the sentence.
+        if !corrects, droppedWords(raw: rawWords, cleaned: cleanedWords) > max(2, rawWords.count / 10) { return false }
+
+        // With a correction, the words before it may go (that is the part being taken back),
+        // but everything said after the last correcting word is what the speaker wants.
+        if corrects, let last = rawWords.indices.last(where: { isMarker(rawWords, at: $0) }) {
+            let kept = alignedIndices(rawWords, cleanedWords)
+            let lost = rawWords.indices.filter { $0 > last && !kept.contains($0) && !isFree(rawWords, at: $0) }
+            if lost.count > 1 { return false }
+        }
+
         // After a correcting word ("A, no B") the speaker wants what follows it. If the output
         // lost that word, the model kept the wrong half, which is worse than not cleaning.
         let produced = Set(cleanedWords)
@@ -100,8 +122,16 @@ enum CleanupGuard {
             let isMarker = CleanupPipeline.correctionWords.contains(word)
                 || (word == "mean" && index > 0 && rawWords[index - 1] == "i")
             guard isMarker else { continue }
-            guard let next = rawWords[(index + 1)...].first(where: { !CleanupPipeline.correctionWords.contains($0) && $0 != "i" && $0 != "mean" }) else { continue }
-            if CleanupPipeline.numberWords.contains(next) { continue }
+            guard let nextIndex = rawWords[(index + 1)...].firstIndex(where: { !CleanupPipeline.correctionWords.contains($0) && $0 != "i" && $0 != "mean" }) else { continue }
+            let next = rawWords[nextIndex]
+            if SpokenNumbers.isNumberWord(next) || next.rangeOfCharacter(from: .decimalDigits) != nil {
+                // "five, no wait, six": the corrected number may be written as digits, but it must be there.
+                let spoken = SpokenNumbers.read(rawWords[nextIndex...].prefix(6).joined(separator: " "))
+                if let value = spoken.runs.first?.first, !SpokenNumbers.read(cleaned).acceptable.contains(SpokenNumbers.key(value)) {
+                    return false
+                }
+                continue
+            }
             if !produced.contains(next) { return false }
         }
 
@@ -112,6 +142,60 @@ enum CleanupGuard {
         guard !checked.isEmpty else { return true }
         let shared = commonSubsequenceLength(rawWords, checked)
         return Double(shared) / Double(checked.count) >= 0.8
+    }
+
+    /// Words cleanup may remove without changing what was said.
+    private static let disposable: Set<String> = [
+        "um", "uh", "uhm", "erm", "hmm", "mhm", "ah", "oh", "so", "like", "basically", "okay", "ok", "well",
+        "just", "actually", "literally", "you", "know", "i", "mean", "kind", "sort", "of", "right", "yeah",
+        "and", "but", "or", "the", "a", "an", "then", "also", "really", "very",
+    ]
+
+    /// How many meaningful spoken words are missing from the output. Fillers, single letters
+    /// (cut-off false starts), immediate repeats ("is is") and numbers (checked separately) are free.
+    static func droppedWords(raw: [String], cleaned: [String]) -> Int {
+        let kept = alignedIndices(raw, cleaned)
+        return raw.indices.filter { !kept.contains($0) && !isFree(raw, at: $0) }.count
+    }
+
+    /// A word that may vanish without changing what was said.
+    private static func isFree(_ raw: [String], at index: Int) -> Bool {
+        let word = raw[index]
+        if disposable.contains(word) || word.count == 1 || SpokenNumbers.isNumberWord(word) { return true }
+        if word.rangeOfCharacter(from: .decimalDigits) != nil { return true }
+        if index > 0, raw[index - 1] == word { return true }
+        if index + 1 < raw.count, raw[index + 1] == word { return true }
+        return false
+    }
+
+    /// "no", "sorry", "actually", … or the "mean" of "I mean".
+    private static func isMarker(_ raw: [String], at index: Int) -> Bool {
+        CleanupPipeline.correctionWords.contains(raw[index])
+            || (raw[index] == "mean" && index > 0 && raw[index - 1] == "i")
+    }
+
+    /// Indices of `a` that belong to a longest common subsequence with `b`.
+    private static func alignedIndices(_ a: [String], _ b: [String]) -> Set<Int> {
+        guard !a.isEmpty, !b.isEmpty else { return [] }
+        var table = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in stride(from: a.count - 1, through: 0, by: -1) {
+            for j in stride(from: b.count - 1, through: 0, by: -1) {
+                table[i][j] = a[i] == b[j] ? table[i + 1][j + 1] + 1 : max(table[i + 1][j], table[i][j + 1])
+            }
+        }
+        var kept = Set<Int>()
+        var i = 0, j = 0
+        while i < a.count, j < b.count {
+            if a[i] == b[j] {
+                kept.insert(i)
+                i += 1; j += 1
+            } else if table[i + 1][j] >= table[i][j + 1] {
+                i += 1
+            } else {
+                j += 1
+            }
+        }
+        return kept
     }
 
     private static func commonSubsequenceLength(_ a: [String], _ b: [String]) -> Int {
@@ -153,8 +237,26 @@ enum CleanupPipeline {
         // "one" alone is usually a pronoun ("this one"), so it does not count as a number.
         if words.contains(where: { numberWords.contains($0) && $0 != "one" }) { return true }
         if zip(words, words.dropFirst()).contains(where: { $0 == $1 }) { return true }
+        if hasRestart(words) { return true }
         let lowered = sentence.lowercased()
         return phrases.contains { lowered.contains($0) }
+    }
+
+    /// Words too common to mark a restart when they come back ("the plan and the meals").
+    private static let commonWords: Set<String> = [
+        "the", "a", "an", "and", "or", "but", "to", "of", "in", "on", "at", "for", "with", "is", "it", "i",
+        "you", "we", "they", "that", "this", "be", "are", "was", "so", "as", "if", "my", "me", "do", "not", "like",
+    ]
+
+    /// A false start: the speaker begins a phrase, stops, and says it again with a change,
+    /// e.g. "keep the show models show words on". The same word returns within three words.
+    static func hasRestart(_ words: [String]) -> Bool {
+        for (index, word) in words.enumerated() where word.count >= 3 && !commonWords.contains(word) {
+            guard index + 2 < words.count else { break }
+            let window = words[(index + 2)..<min(words.count, index + 4)]
+            if window.contains(word) { return true }
+        }
+        return false
     }
 
     /// A sentence that opens with a correction ("Actually, make it Tuesday.") changes the one before it.
@@ -204,7 +306,7 @@ enum CleanupPipeline {
                 continue
             }
             outcome.attempted += 1
-            if let cleaned = try? await engine.clean(body), CleanupGuard.accepts(raw: body, cleaned: cleaned) {
+            if let cleaned = await memo.clean(body, engine: engine), CleanupGuard.accepts(raw: body, cleaned: cleaned) {
                 outcome.applied += 1
                 outcome.text += cleaned + trailing
             } else {
@@ -212,6 +314,37 @@ enum CleanupPipeline {
             }
         }
         return outcome
+    }
+}
+
+extension CleanupPipeline {
+    /// Model answers for recent sentences. Sentences cleaned while you were still speaking
+    /// are not sent to the model again when you release the key; one still being cleaned
+    /// is waited for instead of started a second time.
+    static let memo = CleanupMemo()
+}
+
+final class CleanupMemo: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tasks: [String: Task<String?, Never>] = [:]
+    private var order: [String] = []
+    private let capacity = 100
+
+    /// The model's answer for `sentence`, or nil if it failed or was cancelled.
+    func clean(_ sentence: String, engine: CleanupEngine) async -> String? {
+        let key = "\(ObjectIdentifier(engine).hashValue)|\(sentence)"
+        let task = lock.withLock { () -> Task<String?, Never> in
+            if let existing = tasks[key] { return existing }
+            let created = Task { try? await engine.clean(sentence) }
+            tasks[key] = created
+            order.append(key)
+            if order.count > capacity { tasks[order.removeFirst()] = nil }
+            return created
+        }
+        let answer = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        // Do not remember a failure or a cancelled run: the next attempt should try again.
+        if answer == nil { lock.withLock { if tasks[key] == task { tasks[key] = nil } } }
+        return answer
     }
 }
 
@@ -243,21 +376,32 @@ final class MLXCleanupEngine: CleanupEngine {
     }
 
     private let directory: URL
+    private let extraEOSTokens: Set<String>
     private let lock = NSLock()
     private var loading: Task<ModelContainer, Error>?
     private let prefix = PrefixState()
     /// Token counts and timings of the most recent run, for diagnostics.
     private(set) var lastStats = ""
 
-    init(directory: URL) { self.directory = directory }
+    init(directory: URL, extraEOSTokens: Set<String> = []) {
+        self.directory = directory
+        self.extraEOSTokens = extraEOSTokens
+    }
+
+    convenience init(model: CleanupModel) {
+        self.init(directory: ModelDownloader.directory(for: model), extraEOSTokens: model.extraEOSTokens)
+    }
 
     /// Loads the model once. Concurrent callers share the same load instead of each starting one.
     private func loaded() async throws -> ModelContainer {
         let task = lock.withLock { () -> Task<ModelContainer, Error> in
             if let loading { return loading }
-            let directory = directory
+            let configuration = ModelConfiguration(directory: directory, extraEOSTokens: extraEOSTokens)
             let created = Task {
-                try await LLMModelFactory.shared.loadContainer(configuration: ModelConfiguration(directory: directory))
+                try await MLXGate.shared.run {
+                    try await LLMModelFactory.shared.loadContainer(
+                        from: LocalOnlyDownloader(), using: TransformersTokenizerLoader(), configuration: configuration)
+                }
             }
             loading = created
             return created
@@ -273,16 +417,18 @@ final class MLXCleanupEngine: CleanupEngine {
     func warmUp() async throws {
         let container = try await loaded()
         let prefix = prefix
-        try await container.perform { context in
-            // Called on every dictation; only the first call has work to do.
-            if prefix.cache == nil { try await Self.buildPrefix(prefix, context: context) }
+        try await MLXGate.shared.run {
+            try await container.perform { context in
+                // Called on every dictation; only the first call has work to do.
+                if prefix.cache == nil { try await Self.buildPrefix(prefix, context: context) }
+            }
         }
     }
 
     func clean(_ text: String) async throws -> String {
         let container = try await loaded()
         let prefix = prefix
-        let (output, stats) = try await container.perform { context -> (String, String) in
+        let (output, stats) = try await MLXGate.shared.run { try await container.perform { context -> (String, String) in
             if prefix.cache == nil { try await Self.buildPrefix(prefix, context: context) }
             let parameters = GenerateParameters(maxTokens: CleanupPrompt.maxTokens(for: text), temperature: 0)
             let tokens = try await Self.promptTokens(for: text, context: context)
@@ -290,7 +436,9 @@ final class MLXCleanupEngine: CleanupEngine {
             // Reuse the cached prefix when this prompt starts with it (it always should).
             let shared = prefix.tokens.count
             let reuse = shared > 0 && tokens.count > shared && Array(tokens[..<shared]) == prefix.tokens
-            let cache = reuse ? prefix.cache! : context.model.newCache(parameters: parameters)
+            // Work on a copy so the saved prefix is never modified. Copying, not trimming afterwards,
+            // because sliding-window caches (Gemma 4) cannot be trimmed back once they have rotated.
+            let cache = reuse ? prefix.cache!.map { $0.copy() } : context.model.newCache(parameters: parameters)
             let fresh = reuse ? Array(tokens[shared...]) : tokens
 
             let input = LMInput(tokens: MLXArray(fresh))
@@ -300,16 +448,12 @@ final class MLXCleanupEngine: CleanupEngine {
                 Task.isCancelled ? .stop : .more
             }
 
-            // Roll the cache back to the prefix so the next dictation starts clean.
-            if reuse {
-                for layer in cache { _ = layer.trim(layer.offset - shared) }
-            }
             let stats = String(
                 format: "prompt %d tok (%d cached) in %.0f ms, output %d tok in %.0f ms",
                 tokens.count, reuse ? shared : 0, result.promptTime * 1000, result.generationTokenCount, result.generateTime * 1000
             )
             return (result.output, stats)
-        }
+        } }
         try Task.checkCancellation()
         lastStats = stats
         return CleanupPrompt.tidy(output)
@@ -322,7 +466,7 @@ final class MLXCleanupEngine: CleanupEngine {
             messages.append(.assistant(example.cleaned))
         }
         messages.append(.user(CleanupPrompt.wrap(transcript)))
-        // Qwen3 reasons out loud by default; cleanup must answer directly.
+        // Qwen3 and Gemma 4 can reason out loud first; cleanup must answer directly.
         let input = try await context.processor.prepare(
             input: UserInput(chat: messages, additionalContext: ["enable_thinking": false]))
         return input.text.tokens.asArray(Int.self)
@@ -345,8 +489,53 @@ final class MLXCleanupEngine: CleanupEngine {
         // Creating the iterator runs the prompt through the model and fills the cache.
         _ = try TokenIterator(
             input: LMInput(tokens: MLXArray(tokens)), model: context.model, cache: cache, parameters: parameters)
-        for layer in cache { _ = layer.trim(layer.offset - shared) }
+        for layer in cache where layer.offset > shared { _ = layer.trim(layer.offset - shared) }
         prefix.tokens = tokens
         prefix.cache = cache
+    }
+}
+
+// MARK: - Loading helpers for mlx-swift-lm 3
+
+/// Models are downloaded by `ModelDownloader`; loading always reads a local directory.
+private struct LocalOnlyDownloader: Downloader {
+    func download(
+        id: String, revision: String?, matching patterns: [String], useLatest: Bool,
+        progressHandler: @Sendable @escaping (Progress) -> Void
+    ) async throws -> URL {
+        throw EngineError("Cleanup models are loaded from disk only")
+    }
+}
+
+/// Loads a model folder's tokenizer with swift-transformers.
+private struct TransformersTokenizerLoader: MLXLMCommon.TokenizerLoader {
+    func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
+        Bridge(upstream: try await AutoTokenizer.from(modelFolder: directory))
+    }
+
+    struct Bridge: MLXLMCommon.Tokenizer {
+        let upstream: any Tokenizers.Tokenizer
+
+        func encode(text: String, addSpecialTokens: Bool) -> [Int] {
+            upstream.encode(text: text, addSpecialTokens: addSpecialTokens)
+        }
+        func decode(tokenIds: [Int], skipSpecialTokens: Bool) -> String {
+            upstream.decode(tokens: tokenIds, skipSpecialTokens: skipSpecialTokens)
+        }
+        func convertTokenToId(_ token: String) -> Int? { upstream.convertTokenToId(token) }
+        func convertIdToToken(_ id: Int) -> String? { upstream.convertIdToToken(id) }
+        var bosToken: String? { upstream.bosToken }
+        var eosToken: String? { upstream.eosToken }
+        var unknownToken: String? { upstream.unknownToken }
+
+        func applyChatTemplate(
+            messages: [[String: any Sendable]], tools: [[String: any Sendable]]?, additionalContext: [String: any Sendable]?
+        ) throws -> [Int] {
+            do {
+                return try upstream.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
+            } catch Tokenizers.TokenizerError.missingChatTemplate {
+                throw MLXLMCommon.TokenizerError.missingChatTemplate
+            }
+        }
     }
 }

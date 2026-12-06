@@ -38,11 +38,23 @@ final class DictationController {
     private let tapMaxDuration = 0.30
     private let secondTapWindow = 0.35
     private let lockedMaxDuration = 600.0
+    /// How long the microphone stays open after the key is released.
+    private static let releaseTailMs = 300
 
-    init(engine: TranscriptionEngine) { self.engine = engine }
+    init(engine: TranscriptionEngine) { self.engine = engine; hud.onClick = { [weak self] in self?.indicatorClicked() } }
+
+    /// True from `prepareEngine()` until the model has loaded or failed.
+    private var preparing = false
+    /// A model being freed; loading waits for it so the two never overlap.
+    private var unloading: Task<Void, Never>?
+    /// The load in progress, so a dictation started meanwhile can wait for it.
+    private var loading: Task<Void, Never>?
 
     func prepareEngine() {
         let engine = engine
+        let unloading = unloading
+        preparing = true
+        app.engineUnloaded = false
         app.engineReady = false
         app.engineStatus = "Loading model…"
         engine.onProgress = { [weak self] message in
@@ -51,16 +63,42 @@ final class DictationController {
                 self.app.engineStatus = message
             }
         }
-        Task {
+        loading = Task {
+            await unloading?.value
             do {
                 try await engine.prepare()
-                guard self.engine === engine else { return }
+                // Switched to another model while this one loaded: free it again.
+                guard self.engine === engine else { return unload(engine) }
+                preparing = false
                 app.engineReady = true
                 app.engineStatus = "Ready"
             } catch {
                 guard self.engine === engine else { return }
+                preparing = false
                 app.engineStatus = "Could not load \(engine.displayName): \(error.localizedDescription)"
             }
+        }
+    }
+
+    /// Frees the speech model's memory while nothing is being dictated. The next press of the
+    /// hotkey loads it again. Returns false when it is in use, still loading, or holds nothing.
+    @discardableResult
+    func unloadEngineIfIdle() -> Bool {
+        guard state == .idle, app.engineReady, !preparing, engine.approximateMemoryBytes > 0 else { return false }
+        app.engineReady = false
+        app.engineUnloaded = true
+        app.engineStatus = "Unloaded to save memory"
+        unload(engine)
+        return true
+    }
+
+    /// Frees a model, e.g. the one just switched away from.
+    func unload(_ engine: TranscriptionEngine) {
+        let previous = unloading
+        unloading = Task {
+            await previous?.value
+            await engine.unload()
+            await MLXGate.shared.releaseUnusedMemory()
         }
     }
 
@@ -119,6 +157,21 @@ final class DictationController {
         stop(.discard, quiet: true)
     }
 
+    /// A click on the on-screen indicator: start a hands-free dictation, or finish the one
+    /// that is running. Lets you dictate without the keyboard.
+    func indicatorClicked() {
+        switch state {
+        case .idle:
+            begin()
+            guard state == .starting else { return }
+            locked = true
+        case .starting, .recording:
+            if locked { stop(.finish) }
+        case .finishing:
+            break
+        }
+    }
+
     /// Escape: throw the recording away.
     func cancel() {
         guard state == .starting || state == .recording else { return }
@@ -134,9 +187,17 @@ final class DictationController {
             if app.micStatus == .authorized { begin() } else { hud.message("Microphone access needed") }
             return
         }
-        guard app.engineReady else {
-            hud.message("Speech model is still loading")
-            return
+        var waitForLoad: Task<Void, Never>?
+        if !app.engineReady {
+            // Unloaded to save memory (or a load that failed): load it again, and record meanwhile
+            // so this press still becomes a dictation. Apple Speech's audio format is only known
+            // once it has loaded, so with it this press can only start the load.
+            if !preparing { prepareEngine() }
+            guard engine.inputFormat != nil else {
+                hud.message("Loading the speech model…")
+                return
+            }
+            waitForLoad = loading
         }
         state = .starting
         pending = .none
@@ -165,8 +226,19 @@ final class DictationController {
 
         Task {
             do {
+                if let waitForLoad {
+                    await waitForLoad.value
+                    guard app.engineReady else { throw EngineError("The speech model could not be loaded") }
+                }
                 let session = try await engine.startSession { [weak self] partial in
                     Task { @MainActor in self?.hud.partial(partial) }
+                }
+                // Clean finished parts of a long dictation while you are still speaking,
+                // so on release only the last sentences are left for the cleanup model.
+                (session as? PieceReporting)?.onPiece = { piece in
+                    Task { @MainActor in
+                        CleanupManager.shared.cleanAhead(TextCleaner.clean(piece, removeFillers: Settings.removeFillers))
+                    }
                 }
                 self.session = session
                 if earlyFormat == nil || session.inputFormat != earlyFormat {
@@ -252,11 +324,15 @@ final class DictationController {
     private func finish() async {
         guard state == .recording, let session else { return }
         state = .finishing
-        capture.stop()
         let released = Date()
         let audioSeconds = released.timeIntervalSince(startedAt)
-
         hud.processing()
+
+        // People let go of the key while still saying the last word, and the microphone delivers
+        // audio a little late. Stopping on the spot cut the end off ("Mentioned the RCA as").
+        try? await Task.sleep(for: .milliseconds(Self.releaseTailMs))
+        capture.stop()
+
         do {
             let raw = try await session.finish()
             let ruled = TextCleaner.clean(raw, removeFillers: Settings.removeFillers)

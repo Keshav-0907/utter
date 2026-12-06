@@ -19,6 +19,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let page = index + 2 < arguments.count ? arguments[index + 2] : nil
             let dark = arguments.contains("--dark")
             mainWindow.show(page: page, appearance: NSAppearance(named: dark ? .darkAqua : .aqua))
+            if let flag = arguments.firstIndex(of: "--height"), flag + 1 < arguments.count, let height = Double(arguments[flag + 1]) {
+                mainWindow.resize(height: height)
+            }
+            if arguments.contains("--scroll-end") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [mainWindow] in mainWindow.scrollToEnd() }
+            }
+            if let flag = arguments.firstIndex(of: "--scroll"), flag + 1 < arguments.count, let fraction = Double(arguments[flag + 1]) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [mainWindow] in mainWindow.scroll(to: fraction) }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [mainWindow] in
                 mainWindow.snapshot(to: arguments[index + 1])
                 exit(0)
@@ -46,13 +55,40 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.onHotkeyChange = { [weak self] in self?.hotkey.choice = $0 }
         state.onEngineChange = { [weak self] id in
             guard let self else { return }
-            self.dictation.engine = EngineRegistry.engine(id: id)
+            let previous = self.dictation.engine
+            let next = EngineRegistry.engine(id: id)
+            guard previous !== next else { return }
+            self.dictation.engine = next
+            // Free the model switched away from, unless a dictation is still using it.
+            if self.dictation.state == .idle { self.dictation.unload(previous) }
             self.dictation.prepareEngine()
         }
         state.onTrusted = { [weak self] in self?.hotkey.start() }
+        state.onKeepAliveChange = { [weak self] in
+            CleanupManager.shared.keepAliveChanged()
+            self?.scheduleSpeechUnload()
+        }
+        state.onFreeMemory = { [weak self] in
+            CleanupManager.shared.unloadModel()
+            self?.dictation.unloadEngineIfIdle()
+            Task { await MLXGate.shared.releaseUnusedMemory() }
+        }
+        state.onShowWindow = { [weak self] page in self?.mainWindow.show(page: page.rawValue) }
+        state.onLoadEngine = { [weak self] in
+            guard let self, !self.state.engineReady else { return }
+            self.dictation.prepareEngine()
+        }
         state.$isRecording
             .removeDuplicates()
-            .sink { [weak self] in self?.updateStatusIcon(recording: $0) }
+            .sink { [weak self] recording in
+                self?.updateStatusIcon(recording: recording)
+                self?.scheduleSpeechUnload()
+            }
+            .store(in: &observers)
+        state.$engineReady
+            .removeDuplicates()
+            .filter { $0 }
+            .sink { [weak self] _ in self?.scheduleSpeechUnload(justLoaded: true) }
             .store(in: &observers)
 
         if state.axTrusted { hotkey.start() }
@@ -71,6 +107,34 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         mainWindow.show()
         return false
+    }
+
+    // MARK: Freeing the speech model ("Keep AI models loaded")
+
+    private var speechUnloadGeneration = 0
+
+    /// Frees the speech model after the chosen idle time. Re-armed whenever a dictation starts
+    /// or ends and when the model finishes loading; a dictation in progress cancels it.
+    private func scheduleSpeechUnload(justLoaded: Bool = false) {
+        speechUnloadGeneration += 1
+        let generation = speechUnloadGeneration
+        guard !state.isRecording, let delay = Settings.keepModelsLoaded.speechIdleSeconds else { return }
+        // "After each dictation" and the model has only just loaded (the key was pressed to load
+        // it): give the person a minute to dictate. Otherwise wait a moment so the finished text
+        // is inserted first.
+        attemptSpeechUnload(after: delay == 0 && justLoaded ? 60 : max(delay, 2), generation: generation)
+    }
+
+    private func attemptSpeechUnload(after delay: TimeInterval, generation: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.speechUnloadGeneration == generation, !self.state.isRecording else { return }
+            // Still transcribing or cleaning up the last dictation: try again shortly.
+            if self.dictation.state != .idle {
+                self.attemptSpeechUnload(after: 1, generation: generation)
+                return
+            }
+            self.dictation.unloadEngineIfIdle()
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -113,7 +177,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !state.engineReady { menu.addItem(disabled(state.engineStatus)) }
         menu.addItem(.separator())
 
-        menu.addItem(item("Open Utter…", #selector(showWindow)))
+        menu.addItem(item("Open Utter", #selector(showWindow)))
         let copy = item("Copy Last Dictation", #selector(copyLast))
         copy.isEnabled = !state.history.isEmpty
         menu.addItem(copy)
@@ -135,6 +199,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showWindow() { mainWindow.show() }
 
+    /// View menu and Settings…: open the window at a page.
+    @objc private func showPage(_ sender: NSMenuItem) {
+        mainWindow.show(page: sender.representedObject as? String)
+    }
+
+    @objc private func openHelp() {
+        if let url = URL(string: "https://github.com/Keshav-0907/utter#readme") { NSWorkspace.shared.open(url) }
+    }
+
     @objc private func copyLast() {
         if let last = state.history.first { state.copy(last.text) }
     }
@@ -145,7 +218,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let main = NSMenu()
 
         let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About Utter", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let settings = NSMenuItem(title: "Settings…", action: #selector(showPage(_:)), keyEquivalent: ",")
+        settings.target = self
+        settings.representedObject = Page.settings.rawValue
+        appMenu.addItem(settings)
+        appMenu.addItem(.separator())
+        let services = NSMenu(title: "Services")
+        let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        servicesItem.submenu = services
+        appMenu.addItem(servicesItem)
+        NSApp.servicesMenu = services
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Utter", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthers)
+        appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Utter", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appItem = NSMenuItem()
@@ -164,12 +254,41 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         editItem.submenu = edit
         main.addItem(editItem)
 
+        // View: every page of the window (⌘1, ⌘2, …) and the sidebar.
+        let view = NSMenu(title: "View")
+        for (index, page) in Page.allCases.enumerated() {
+            let item = NSMenuItem(title: page.rawValue, action: #selector(showPage(_:)), keyEquivalent: "\(index + 1)")
+            item.target = self
+            item.representedObject = page.rawValue
+            view.addItem(item)
+        }
+        view.addItem(.separator())
+        let sidebar = NSMenuItem(title: "Toggle Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
+        sidebar.keyEquivalentModifierMask = [.command, .control]
+        view.addItem(sidebar)
+        let viewItem = NSMenuItem()
+        viewItem.submenu = view
+        main.addItem(viewItem)
+
         let windowMenu = NSMenu(title: "Window")
         windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         let windowItem = NSMenuItem()
         windowItem.submenu = windowMenu
         main.addItem(windowItem)
+        NSApp.windowsMenu = windowMenu
+
+        let help = NSMenu(title: "Help")
+        let helpItem = NSMenuItem(title: "Utter Help", action: #selector(openHelp), keyEquivalent: "?")
+        helpItem.target = self
+        help.addItem(helpItem)
+        let helpMenuItem = NSMenuItem()
+        helpMenuItem.submenu = help
+        main.addItem(helpMenuItem)
+        NSApp.helpMenu = help
 
         return main
     }

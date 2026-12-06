@@ -10,6 +10,10 @@ final class BufferConverter {
     init?(from source: AVAudioFormat, to target: AVAudioFormat) {
         guard let converter = AVAudioConverter(from: source, to: target) else { return nil }
         converter.primeMethod = .none
+        // Mix every microphone channel into the mono the engines want. Without this the
+        // converter keeps only the first channel, which is silent on some USB and
+        // multi-channel microphones.
+        if source.channelCount > target.channelCount { converter.downmix = true }
         self.converter = converter
         self.source = source
         self.target = target

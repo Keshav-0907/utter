@@ -80,6 +80,13 @@ final class AppleSpeechEngine: TranscriptionEngine {
 
     var resolvedLocaleIdentifier: String? { locale?.identifier }
 
+    /// macOS owns this model and its memory; there is nothing for Utter to free.
+    func unload() async {}
+    let approximateMemoryBytes = 0
+    /// macOS manages these speech files itself.
+    var canDeleteFiles: Bool { false }
+    func deleteFiles() async throws {}
+
     private final class AppleSpeechSession: TranscriptionSession {
         let inputFormat: AVAudioFormat
         private let analyzer: SpeechAnalyzer

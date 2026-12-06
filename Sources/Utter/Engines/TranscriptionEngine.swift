@@ -27,6 +27,18 @@ protocol TranscriptionEngine: AnyObject {
 
     /// Begin one dictation. `onPartial` receives the running transcript (any thread).
     func startSession(onPartial: @escaping @Sendable (String) -> Void) async throws -> TranscriptionSession
+
+    /// Frees the model's memory. The next `prepare()` loads it again.
+    func unload() async
+
+    /// Rough memory the loaded model takes, in bytes, for the System page.
+    var approximateMemoryBytes: Int { get }
+
+    /// Whether the model's downloaded files belong to Utter and can be deleted.
+    var canDeleteFiles: Bool { get }
+
+    /// Unloads the model and deletes its downloaded files. The next `prepare()` downloads them again.
+    func deleteFiles() async throws
 }
 
 /// One push-to-talk utterance. Streaming engines transcribe as audio arrives;
@@ -42,6 +54,12 @@ protocol TranscriptionSession: AnyObject {
     func finish() async throws -> String
 
     func cancel() async
+}
+
+/// A session that finishes parts of the transcript while audio is still arriving.
+/// `onPiece` receives each finished part (any thread), so later steps can start early.
+protocol PieceReporting: AnyObject {
+    var onPiece: (@Sendable (String) -> Void)? { get set }
 }
 
 /// Holds microphone audio that arrives before the transcription session is ready,
@@ -66,15 +84,49 @@ final class AudioRelay: @unchecked Sendable {
     }
 }
 
+/// Every speech engine: the built-in ones, then speech models added from Hugging Face.
+/// Engines are created once and kept, because the app compares them by identity.
+/// Changed only from the main thread (the Models page).
 enum EngineRegistry {
-    static let all: [TranscriptionEngine] = [
+    private static let builtIn: [TranscriptionEngine] = [
         AppleSpeechEngine(),
         ParakeetEngine(),
-        // Future: WhisperEngine(model: "small.en"), ...
+        Qwen3ASREngine(),
     ]
+    private static var custom: [TranscriptionEngine] = CustomModels.speech.map(makeEngine)
+
+    static var all: [TranscriptionEngine] { builtIn + custom }
 
     static func engine(id: String) -> TranscriptionEngine {
         all.first { $0.id == id } ?? all[0]
+    }
+
+    static func isCustom(_ engine: TranscriptionEngine) -> Bool {
+        custom.contains { $0 === engine }
+    }
+
+    /// Adds a checked Hugging Face speech model (see `ModelInspector`).
+    @discardableResult
+    static func add(_ model: CustomModel) -> TranscriptionEngine {
+        if let existing = all.first(where: { $0.id == model.id }) { return existing }
+        CustomModels.speech.append(model)
+        let engine = makeEngine(model)
+        custom.append(engine)
+        return engine
+    }
+
+    /// Deletes a custom speech model's files and removes it from the list.
+    static func remove(_ engine: TranscriptionEngine) async throws {
+        guard isCustom(engine) else { return }
+        try await engine.deleteFiles()
+        custom.removeAll { $0 === engine }
+        CustomModels.speech.removeAll { $0.id == engine.id }
+    }
+
+    private static func makeEngine(_ model: CustomModel) -> TranscriptionEngine {
+        Qwen3ASREngine(
+            id: model.id, modelId: model.repo, displayName: model.name,
+            summary: "Added from Hugging Face (\(model.repo)).", weightBytes: Int(model.weightBytes))
     }
 }
 

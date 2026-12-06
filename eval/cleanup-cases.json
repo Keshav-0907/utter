@@ -128,5 +128,87 @@
     "input": "Sorry, I was late to the call today.",
     "expected": "Sorry, I was late to the call today.",
     "kind": "leave"
+  },
+  {
+    "kind": "real",
+    "input": "Then went to gym, did a nice one point five hour workout, posed that, had four meat sausages",
+    "expected": "Then went to gym, did a nice 1.5 hour workout, posed that, had four meat sausages.",
+    "also": [
+      "Then went to gym, did a nice 1.5 hour workout, posed that, had 4 meat sausages.",
+      "Then went to gym, did a nice 1.5 hour workout, post that, had four meat sausages.",
+      "Then went to gym, did a nice 1.5-hour workout, posed that, had four meat sausages.",
+      "Then went to gym, did a nice 1.5-hour workout, post that, had four meat sausages.",
+      "Then went to gym, did a nice one-and-a-half-hour workout, posed that, had four meat sausages.",
+      "Then went to the gym, did a nice 1.5 hour workout, posed that, had four meat sausages.",
+      "Then went to the gym, did a nice 1.5 hour workout, post that, had four meat sausages.",
+      "Then went to the gym, did a nice one point five hour workout, posed that, had four meat sausages.",
+      "Then went to the gym, did a nice one-and-a-half-hour workout, posed that, had four meat sausages."
+    ]
+  },
+  {
+    "kind": "real",
+    "input": "So basically that food, it was mentioned forty three grams of protein which I doubt. So I assumed it is thirty five to forty grams.",
+    "expected": "So basically that food, it was mentioned 43 grams of protein, which I doubt. So I assumed it is 35 to 40 grams.",
+    "also": [
+      "So basically that food, it mentioned 43 grams of protein, which I doubt. So I assumed it is 35 to 40 grams.",
+      "That food, it was mentioned 43 grams of protein, which I doubt. So I assumed it is 35 to 40 grams.",
+      "So that food, it was mentioned 43 grams of protein, which I doubt. So I assumed it is 35 to 40 grams."
+    ]
+  },
+  {
+    "kind": "real",
+    "input": "And also I had one scoop of protein shake which gives me thirty two grams of protein.",
+    "expected": "And also I had one scoop of protein shake, which gives me 32 grams of protein.",
+    "also": [
+      "And also I had 1 scoop of protein shake, which gives me 32 grams of protein.",
+      "I also had one scoop of protein shake, which gives me 32 grams of protein."
+    ]
+  },
+  {
+    "kind": "real",
+    "input": "So eventually on a daily basis what I want is is a proper tight plan for me also include magnesium glycinate, omega 3 and multivitamins in it.",
+    "expected": "So eventually, on a daily basis, what I want is a proper tight plan for me. Also include magnesium glycinate, omega 3 and multivitamins in it.",
+    "also": [
+      "Eventually, on a daily basis, what I want is a proper tight plan for me. Also include magnesium glycinate, omega 3 and multivitamins in it.",
+      "So eventually, on a daily basis, what I want is a proper tight plan for me; also include magnesium glycinate, omega-3 and multivitamins in it."
+    ]
+  },
+  {
+    "input": "Then went to gym, did a nice one point five hour workout, posed that, had four meat sausages.",
+    "expected": "Then went to gym, did a nice 1.5 hour workout, posed that, had four meat sausages.",
+    "kind": "keep",
+    "also": [
+      "Then went to gym, did a nice 1.5 hour workout, posed that, had 4 meat sausages.",
+      "Then went to gym, did a nice one point five hour workout, posed that, had four meat sausages.",
+      "Then went to the gym, did a nice 1.5 hour workout, posed that, had four meat sausages.",
+      "Then went to the gym, did a nice one point five hour workout, posed that, had four meat sausages."
+    ]
+  },
+  {
+    "input": "So I assumed it is thirty five to forty grams.",
+    "expected": "So I assumed it is 35 to 40 grams.",
+    "kind": "keep",
+    "also": [
+      "So I assumed it is thirty five to forty grams.",
+      "I assumed it is 35 to 40 grams."
+    ]
+  },
+  {
+    "input": "So eventually on a daily basis what I want is is a proper tight plan for me also include magnesium glycinide, omega 3 and multiple diamonds in it.",
+    "expected": "So eventually, on a daily basis, what I want is a proper tight plan for me, also include magnesium glycinide, omega 3 and multiple diamonds in it.",
+    "kind": "keep",
+    "also": [
+      "So eventually on a daily basis what I want is is a proper tight plan for me also include magnesium glycinide, omega 3 and multiple diamonds in it.",
+      "Eventually, on a daily basis, what I want is a proper tight plan for me, also include magnesium glycinide, omega 3 and multiple diamonds in it."
+    ]
+  },
+  {
+    "input": "And it would be great if we could keep the day's total calories under two thousand because on a weekly basis I might go out and eat.",
+    "expected": "And it would be great if we could keep the day's total calories under 2000 because on a weekly basis I might go out and eat.",
+    "kind": "keep",
+    "also": [
+      "And it would be great if we could keep the day's total calories under two thousand because on a weekly basis I might go out and eat.",
+      "And it would be great if we could keep the day's total calories under 2,000 because on a weekly basis I might go out and eat."
+    ]
   }
 ]
