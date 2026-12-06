@@ -9,7 +9,7 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.keshavmalik.murmur</string>
+	<string>com.keshavmalik.utter</string>
 	<key>CFBundleName</key>
 	<string>Utter</string>
 	<key>CFBundlePackageType</key>

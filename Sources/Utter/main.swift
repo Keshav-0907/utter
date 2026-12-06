@@ -311,6 +311,9 @@ func inspectModel(_ repo: String) async -> Int32 {
     }
 }
 
+// Before anything reads a setting.
+SettingsMove.runOnce()
+
 let arguments = CommandLine.arguments
 if let index = arguments.firstIndex(of: "--inspect-model"), index + 1 < arguments.count {
     let repo = arguments[index + 1]

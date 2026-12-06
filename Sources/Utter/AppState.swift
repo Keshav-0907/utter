@@ -288,11 +288,6 @@ final class AppState: ObservableObject {
         let fm = FileManager.default
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let dir = support.appendingPathComponent("Utter", isDirectory: true)
-        // Carry data over from the app's earlier working names.
-        for legacyName in ["Diction", "Murmur"] where !fm.fileExists(atPath: dir.path) {
-            let legacy = support.appendingPathComponent(legacyName, isDirectory: true)
-            if fm.fileExists(atPath: legacy.path) { try? fm.moveItem(at: legacy, to: dir) }
-        }
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("history.json")
     }
