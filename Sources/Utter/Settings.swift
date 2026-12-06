@@ -71,6 +71,12 @@ enum Settings {
         set { defaults.set(newValue, forKey: "microphone") }
     }
 
+    /// Set once Accessibility was granted, so losing it later (after an update) can be explained.
+    static var accessibilityGranted: Bool {
+        get { defaults.bool(forKey: "accessibilityGranted") }
+        set { defaults.set(newValue, forKey: "accessibilityGranted") }
+    }
+
     /// Set once the welcome tour was finished or skipped; it is not shown again on its own.
     static var onboardingDone: Bool {
         get { defaults.bool(forKey: "onboardingDone") }

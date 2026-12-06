@@ -37,6 +37,16 @@ struct OnboardingView: View {
             let name = "\(step.rawValue)-\(step)\(dark ? "-dark" : "").png"
             try? rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent(name))
         }
+        // The window shown when Accessibility was lost after an update.
+        let repair = NSHostingView(rootView: PermissionRepairView(state: .shared) {}
+            .environment(\.colorScheme, dark ? .dark : .light).background(.background))
+        repair.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        repair.frame = NSRect(origin: .zero, size: repair.fittingSize)
+        repair.layoutSubtreeIfNeeded()
+        if let rep = repair.bitmapImageRepForCachingDisplay(in: repair.bounds) {
+            repair.cacheDisplay(in: repair.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("repair\(dark ? "-dark" : "").png"))
+        }
     }
 
     var body: some View {

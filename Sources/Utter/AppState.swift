@@ -244,6 +244,7 @@ final class AppState: ObservableObject {
         let trusted = AXIsProcessTrusted()
         if trusted, !axTrusted { onTrusted?() }
         axTrusted = trusted
+        if trusted { Settings.accessibilityGranted = true }
     }
 
     /// Poll until everything is granted (there is no notification for Accessibility trust).
@@ -273,9 +274,23 @@ final class AppState: ObservableObject {
     }
 
     func requestAccessibility() {
+        // When a new build replaces the app, System Settings can keep showing the old "Utter"
+        // entry, switched on, while macOS no longer trusts the app: turning it on does nothing
+        // and the new copy never appears. Clearing Utter's own entry first means the request
+        // below adds a fresh one, so switching it on works. Only Utter's entry is touched.
+        if !AXIsProcessTrusted(), let id = Bundle.main.bundleIdentifier {
+            let reset = Process()
+            reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            reset.arguments = ["reset", "Accessibility", id]
+            reset.standardOutput = FileHandle.nullDevice
+            reset.standardError = FileHandle.nullDevice
+            try? reset.run()
+            reset.waitUntilExit()
+        }
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
         open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        watchPermissions()
     }
 
     private func open(_ string: String) {

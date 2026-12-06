@@ -6,6 +6,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let state = AppState.shared
     private let mainWindow = MainWindow()
     private let onboarding = OnboardingWindow()
+    private let repair = PermissionRepairWindow()
     private var statusItem: NSStatusItem!
     private var dictation: DictationController!
     private var hotkey: HotkeyMonitor!
@@ -114,6 +115,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             onboarding.show()
         } else if !launchedAtLogin || !state.permissionsOK {
             mainWindow.show()
+        }
+        // Worked before, not now: an update arrived with a different signature. Explain and fix
+        // it in one step, instead of leaving the person to find out when dictation does nothing.
+        if !firstRun, !state.axTrusted, Settings.accessibilityGranted || state.stats.dictations > 0 {
+            repair.show()
         }
     }
 
