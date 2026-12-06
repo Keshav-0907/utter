@@ -354,15 +354,21 @@ if let index = arguments.firstIndex(of: "--transcribe-file"), index + 1 < argume
     }
     dispatchMain()
 } else if let index = arguments.firstIndex(of: "--hud-render"), index + 1 < arguments.count {
-    MainActor.assumeIsolated { HUD.renderPreviews(to: URL(fileURLWithPath: arguments[index + 1])) }
+    MainActor.assumeIsolated {
+        let directory = URL(fileURLWithPath: arguments[index + 1])
+        HUD.renderPreviews(to: directory)
+        ConflictNotice.renderPreviews(to: directory)
+    }
 } else if arguments.contains("--hud-demo") {
     // Shows each indicator state for two seconds, to check how it looks without dictating.
     MainActor.assumeIsolated {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let hud = HUD()
+        // Also shows the notice about another dictation app, if one is running.
+        let notice = ConflictNotice()
         let steps: [(String, () -> Void)] = [
-            ("listening", { hud.listening() }),
+            ("listening", { hud.listening(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { notice.check(anchor: hud.noticeAnchor()) } }),
             ("locked", { hud.locked(true) }),
             ("processing", { hud.processing() }),
             ("message", { hud.message("Didn't catch that", for: 2) }),

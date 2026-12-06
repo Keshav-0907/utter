@@ -11,6 +11,7 @@ Speech recognition and cleanup both run on your Mac; nothing you say is sent to 
 - **AI cleanup (optional).** A small local language model fixes punctuation, drops false starts, and keeps only the correction when you change your mind ("send it to Rahul, no actually Priya" becomes "Send it to Priya."). Choose Apple Intelligence, Google's Gemma 4 E4B, or a downloadable Qwen3 model (0.6B, 1.7B or 4B); the app suggests one for your Mac and handles the download.
 - **Guarded output.** If a model's answer is not your words in your order, it is discarded and the plain transcript is typed.
 - **Recording indicator.** Grows out of the camera notch while you speak, or sits at the top or bottom of the screen.
+- **Works alongside other dictation apps.** If Wispr Flow, Willow, Superwhisper or another dictation app is open when you dictate, a notice drops from the indicator and offers a different key, so the two apps don't both type what you say.
 - **History and stats.** Past dictations, words dictated, words per minute and a weekly chart, all stored locally.
 
 ## Install

@@ -19,6 +19,8 @@ final class DictationController {
     private let app = AppState.shared
     private let capture = AudioCapture()
     private let hud = HUD()
+    /// Offers another key when a second dictation app is open and may share this one.
+    private let conflictNotice = ConflictNotice()
     private var session: TranscriptionSession?
     private var pending: Pending = .none
     private var startedAt = Date()
@@ -208,6 +210,12 @@ final class DictationController {
         startedAt = Date()
         armRecordingTimeout()
         hud.listening()
+        // Another dictation app may have started on this same key press. Wait for the
+        // indicator to open so the notice can hang from it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return }
+            self.conflictNotice.check(anchor: self.hud.noticeAnchor())
+        }
         // Load the cleanup model while you speak so it is ready on release.
         CleanupManager.shared.prepare()
 

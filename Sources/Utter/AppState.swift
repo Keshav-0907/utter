@@ -102,6 +102,8 @@ final class AppState: ObservableObject {
     @Published var showIdleIndicator = Settings.showIdleIndicator { didSet { Settings.showIdleIndicator = showIdleIndicator } }
     @Published var saveHistory = Settings.saveHistory { didSet { Settings.saveHistory = saveHistory } }
     @Published var doubleTapLock = Settings.doubleTapLock { didSet { Settings.doubleTapLock = doubleTapLock } }
+    /// Other dictation apps you asked not to be warned about (bundle identifiers).
+    @Published var ignoredDictationApps = Settings.ignoredDictationApps { didSet { Settings.ignoredDictationApps = ignoredDictationApps } }
     @Published var appearance = Settings.appearance { didSet { Settings.appearance = appearance; appearance.apply() } }
     /// The tab shown on the Models page. Set it before opening the page to land on a tab.
     @Published var modelsTab = Settings.modelsTab { didSet { Settings.modelsTab = modelsTab } }
