@@ -54,6 +54,14 @@ const decisions = [
     "In “A, no B”, “A, sorry, B” or “A, I mean B”, Utter keeps B. If the model's rewrite has lost the word that came after the correction, the rewrite is thrown away.",
   ],
   [
+    "Numbers have to survive",
+    "“Three thirty” may become 3:30, but a rewrite that changes, adds or loses a number is thrown away. So is one that drops more than a few of your words.",
+  ],
+  [
+    "It starts before you finish",
+    "Each sentence is cleaned while you are still speaking, so by the time you let go most of the work is done.",
+  ],
+  [
     "When in doubt, your words",
     "A rewrite is only accepted if it is your words in your order, give or take the fixes. Anything else, or anything that takes too long, and Utter types exactly what you said.",
   ],
@@ -61,16 +69,18 @@ const decisions = [
 
 const models = [
   ["Apple Intelligence", "Nothing to download", "Not measured yet", "Built into macOS. Needs Apple Intelligence switched on."],
-  ["Qwen3 0.6B", "350 MB", "About 0.2 s", "Punctuation and capitals. Misses most corrections."],
-  ["Qwen3 1.7B", "1.0 GB", "About 0.3 s", "Handles corrections and stumbles. Suggested for a 16 GB Mac."],
-  ["Qwen3 4B", "2.3 GB", "About 0.8 s", "The most careful of the three, and the slowest."],
+  ["Qwen3 0.6B", "350 MB", "Fastest", "Punctuation and capitals. Misses most corrections."],
+  ["Qwen3 1.7B", "1.0 GB", "About 0.7 s", "Handles corrections and numbers. The default for a 16 GB Mac. 22 of 28 tests right."],
+  ["Qwen3 4B", "2.3 GB", "About 2.3 s", "A little more accurate, and slower. 26 of 28 tests right. The default from 24 GB."],
+  ["Gemma 4 E4B", "5.2 GB", "Slowest", "Google's model, the best at corrections. The default from 32 GB."],
 ];
 
 const limits = [
+  "Short corrections like “Tuesday, no Wednesday” trip up the Qwen3 models: they read the “no” as “not”. Utter's checks notice and type what you said. Gemma 4 E4B gets them right.",
   "A correction with no pause in it, like “this is good no bad”, is usually missed. It is typed as you said it.",
+  "Long, run-on sentences from real dictation are often left as said by Qwen3 1.7B, which got none of the four in the test set. Qwen3 4B got all four.",
   "Spelled-out numbers are not always converted. “Thirty seconds” often stays as words.",
-  "The model can drop a trailing clause. In testing, “set the timeout to thirty seconds and run the tests” once lost its second half.",
-  "The test set is 20 sentences. The current score is 18 correct with none changed wrongly, which is a first check and not a benchmark.",
+  "The test set is 28 sentences. Qwen3 1.7B gets 22 right and Qwen3 4B 26, and each changed one sentence in a way it should not have. That is a check, not a benchmark.",
   "English only.",
 ];
 
@@ -82,7 +92,8 @@ export default function Cleanup() {
           <h1>It fixes the sentence, not just the spelling.</h1>
           <p className="lede">
             Cleanup is an optional step that runs after speech recognition. A small language model on your Mac
-            reads what you said and types what you meant. It is off until you pick a model.
+            reads what you said and types what you meant. Pick a model, or press Use Default Setup on the
+            Models page, and it is on.
           </p>
         </Reveal>
       </section>
@@ -127,7 +138,8 @@ export default function Cleanup() {
           <h2>The models</h2>
           <p>
             Utter looks at your Mac's memory and suggests one. Press Download and it fetches the model, switches
-            cleanup on and loads it. Times are typical for one sentence on a MacBook with an M4 chip.
+            cleanup on and loads it. Times are for one sentence that needs cleanup, on a MacBook with an M4
+            chip and 16 GB. You can also add other text models from Hugging Face.
           </p>
         </Reveal>
         <Reveal as="ul" className="rows four" step={60}>

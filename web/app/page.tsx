@@ -7,13 +7,13 @@ import { downloadUrl, githubUrl, latestVersion } from "@/lib/release";
 const transcription = [
   { label: "Saying the sentence", seconds: 8.2, note: "how long the speech itself lasts" },
   { label: "Apple Speech", seconds: 0.28, note: "built into macOS" },
-  { label: "Parakeet", seconds: 0.11, note: "optional download" },
+  { label: "Parakeet", seconds: 0.11, note: "the default, a 450 MB download" },
 ];
 
+/** For one sentence that needs cleanup; sentences that do not are typed straight away. */
 const cleanupTime = [
-  { label: "Qwen3 0.6B", seconds: 0.2, note: "light fixes only" },
-  { label: "Qwen3 1.7B", seconds: 0.3, note: "18 of 20 correct" },
-  { label: "Qwen3 4B", seconds: 0.8, note: "18 of 20 correct" },
+  { label: "Qwen3 1.7B", seconds: 0.7, note: "the default on a 16 GB Mac" },
+  { label: "Qwen3 4B", seconds: 2.3, note: "a little more accurate" },
 ];
 
 const pace = [
@@ -21,18 +21,34 @@ const pace = [
   { label: "Dictating with Utter", words: 129, note: "one person's running average in the app" },
 ];
 
-/** The 20 test sentences, one mark each: right, left exactly as said, or changed wrongly. */
+/** The 28 test sentences, one mark each: right, left exactly as said, or changed wrongly. */
 const accuracy = [
-  { label: "Model on its own", right: 15, untouched: 2, wrong: 3 },
-  { label: "With Utter's checks", right: 18, untouched: 2, wrong: 0 },
+  { label: "Qwen3 1.7B", right: 22, untouched: 5, wrong: 1 },
+  { label: "Qwen3 4B", right: 26, untouched: 1, wrong: 1 },
 ];
 
 const compare: [string, string, string, string][] = [
   ["Where your voice is processed", "On the company's servers", "On your Mac", "On your Mac"],
   ["Works with no internet", "No", "Yes", "Yes"],
   ["Fixes a mid-sentence correction", "Yes, on their servers", "No. It types every word, slips included", "Yes, on your Mac"],
+  ["Choose the model", "No", "No", "Yes, or add one from Hugging Face"],
   ["Price", "Usually a monthly subscription", "Free", "Free"],
   ["Code you can read", "Rarely", "No", "Yes"],
+];
+
+/** The speech models, as the app's Models page lists them. Measured on an M4 with 16 GB. */
+const speechModels = [
+  ["Apple Speech", "Built in", "None", "Part of macOS. Words appear as you speak and it adds nothing to Utter's memory."],
+  ["Parakeet", "450 MB", "0.7 GB", "The default. English, very fast and very accurate: 16 seconds of speech in about 0.15 s."],
+  ["Qwen3-ASR 1.7B", "2.4 GB", "1.9 GB", "The most accurate. It transcribes while you speak, so even a long dictation is done about a second after you stop."],
+];
+
+/** A model card the way the app draws it, for the Models panel. */
+const card = [
+  ["Download", "450 MB"],
+  ["Memory", "0.7 GB"],
+  ["Speed", "Very fast"],
+  ["Accuracy", "Very good"],
 ];
 
 /** `accentLast` paints the final bar blue, for charts where the last row is the point being made. */
@@ -128,8 +144,8 @@ export default async function Home() {
           </Reveal>
 
           <Reveal className="panel chart wide">
-            <span className="chart-kicker">Cleanup on 20 test sentences</span>
-            <p className="chart-claim">With Utter's checks, 18 come out right and none come out wrong.</p>
+            <span className="chart-kicker">Cleanup on 28 test sentences</span>
+            <p className="chart-claim">22 come out right with the default model, 26 with the larger one.</p>
             <ul className="dots-chart">
               {accuracy.map((row) => (
                 <li key={row.label}>
@@ -154,14 +170,122 @@ export default async function Home() {
 
           <Reveal className="panel chart">
             <span className="chart-kicker">Time to clean up one sentence</span>
-            <p className="chart-claim">Under a second with every model.</p>
-            <Bars rows={cleanupTime.map((row) => ({ label: row.label, value: row.seconds, note: row.note }))} max={1} unit="s" />
+            <p className="chart-claim">Under a second with the default model.</p>
+            <Bars rows={cleanupTime.map((row) => ({ label: row.label, value: row.seconds, note: row.note }))} max={2.3} unit="s" />
           </Reveal>
         </div>
         <p className="fine wide">
-          The cleanup test is 20 sentences, so treat it as a first check, not a benchmark. Typing speed is a
-          general figure, not something we measured.
+          The cleanup test is 28 sentences, four of them taken from real dictation, so treat it as a check, not
+          a benchmark. Sentences that need no cleanup skip the model and are typed straight away. Typing speed is
+          a general figure, not something we measured.
         </p>
+      </section>
+
+      {/* What is in the app, one panel each, laid out like the charts above. */}
+      <section className="wrap block" id="app">
+        <Reveal className="block-head split">
+          <h2>Everything in one window.</h2>
+          <p>
+            Pick your models, see what they cost your Mac, and change how Utter looks and behaves. Nothing is
+            hidden behind a terminal.
+          </p>
+        </Reveal>
+
+        <div className="charts">
+          <Reveal className="panel chart wide">
+            <span className="chart-kicker">Models</span>
+            <p className="chart-claim">Every model on the same card.</p>
+            <p className="feature-text">
+              Speech and cleanup each get a tab. Every model shows its download size, the memory it takes while
+              loaded, and how fast and accurate it is, so you can choose at a glance. Delete the ones you no
+              longer use.
+            </p>
+            <dl className="spec" aria-label="Parakeet, as the Models page shows it">
+              <dt className="spec-title">Parakeet <span className="spec-badge">In use</span></dt>
+              {card.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </Reveal>
+
+          <Reveal className="panel chart">
+            <span className="chart-kicker">Hugging Face</span>
+            <p className="chart-claim">Add any model, and know first how it will run.</p>
+            <p className="feature-text">
+              Paste a model's name or link. Utter reads its size and type and weighs them against your Mac's chip
+              and memory: runs well, runs but leaves little room, or too big. If it is not a speech or text
+              model, an image generator say, it tells you that instead of downloading it.
+            </p>
+          </Reveal>
+
+          <Reveal className="panel chart">
+            <span className="chart-kicker">Default setup</span>
+            <p className="chart-claim">One click back to what works.</p>
+            <p className="feature-text">
+              Utter knows which models suit your Mac. On a 16 GB M4 that is Parakeet for speech and Qwen3 1.7B
+              for cleanup. Try others freely: the Models page shows when you have changed them and takes you
+              back in one click.
+            </p>
+          </Reveal>
+
+          <Reveal className="panel chart wide">
+            <span className="chart-kicker">Your Mac</span>
+            <p className="chart-claim">See what it costs your Mac.</p>
+            <p className="feature-text">
+              The System page shows your chip, cores and memory, live memory and processor use, and how much of
+              it Utter's models take. Choose how long they stay loaded after you dictate, or free the memory
+              straight away.
+            </p>
+          </Reveal>
+
+          <Reveal className="panel chart wide">
+            <span className="chart-kicker">While you speak</span>
+            <p className="chart-claim">Words appear as you say them.</p>
+            <p className="feature-text">
+              The indicator shows the live transcript, so you can see it is hearing you. A long dictation is
+              transcribed in pieces at your pauses, so the text is ready moments after you let go. Start
+              talking while a model is still loading and nothing is lost.
+            </p>
+          </Reveal>
+
+          <Reveal className="panel chart">
+            <span className="chart-kicker">Always there</span>
+            <p className="chart-claim">A small pill that waits for you.</p>
+            <p className="feature-text">
+              When you are not dictating, a small pill sits by the notch. Hover it for a reminder of the key, or
+              click it to dictate hands-free. Light or dark, to match your Mac or your taste.
+            </p>
+          </Reveal>
+        </div>
+      </section>
+
+      <section className="wrap block" id="speech">
+        <Reveal className="block-head split">
+          <h2>Three ways to hear you.</h2>
+          <p>
+            Every speech model runs on your Mac. Apple Speech is already there; Parakeet and Qwen3-ASR download
+            once and then work offline.
+          </p>
+        </Reveal>
+        <Reveal as="ul" className="rows four" step={60}>
+          <li className="rows-head" aria-hidden="true">
+            <span>Model</span>
+            <span>Download</span>
+            <span>Memory</span>
+            <span>Good for</span>
+          </li>
+          {speechModels.map(([name, size, memory, note]) => (
+            <li key={name}>
+              <span>{name}</span>
+              <span className="value">{size}</span>
+              <span className="value">{memory}</span>
+              <span className="note">{note}</span>
+            </li>
+          ))}
+        </Reveal>
       </section>
 
       {/* How the usual way works, and how this one does. */}

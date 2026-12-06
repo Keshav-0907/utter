@@ -918,6 +918,86 @@ h2 {
   color: var(--ink);
 }
 
+/* ---------- Features: panels in the chart grid, with a short paragraph and an optional model card */
+
+.feature-text {
+  max-width: 52ch;
+  color: var(--muted);
+  font-size: clamp(1rem, 1.15vw, 1.125rem);
+  margin-top: calc(-1 * clamp(8px, 1.2vw, 20px));
+}
+
+.spec {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: clamp(14px, 1.8vw, 26px);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) * 0.7);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.spec > div,
+.spec .spec-title {
+  background: var(--surface);
+  padding: clamp(10px, 1.1vw, 16px) clamp(12px, 1.3vw, 18px);
+}
+
+.spec .spec-title {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(1.0625rem, 1.3vw, 1.25rem);
+  letter-spacing: -0.02em;
+  font-weight: 500;
+}
+
+.spec-badge {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.spec > div dt {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.spec > div dd {
+  margin: 4px 0 0;
+  font-size: clamp(1rem, 1.25vw, 1.1875rem);
+  letter-spacing: -0.02em;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.rows li.rows-head {
+  padding-bottom: 8px;
+  border-top: none;
+}
+
+.rows li.rows-head > span {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase;
+  font-weight: 400 !important;
+  color: var(--muted);
+}
+
+.rows .note {
+  color: var(--muted);
+}
+
 /* ---------- Rows */
 
 .rows li {
@@ -1244,6 +1324,12 @@ h2 {
   .compare-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
+  }
+  .spec {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rows li.rows-head {
+    display: none;
   }
   .compare-head {
     display: none;

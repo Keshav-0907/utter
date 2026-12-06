@@ -9,11 +9,11 @@ const steps = [
   },
   {
     title: "Say it how it comes",
-    body: "Pause, restart, change your mind. Double-tap the key if you would rather not hold it.",
+    body: "Pause, restart, change your mind. Your words appear as you speak. Double-tap the key if you would rather not hold it.",
   },
   {
     title: "Let go",
-    body: "The cleaned-up sentence is typed at your cursor, usually in about a third of a second.",
+    body: "The cleaned-up sentence is typed at your cursor, usually in under a second.",
   },
 ];
 
@@ -56,7 +56,7 @@ export function Steps() {
           <p className="typed">
             Send it to Priya.<span className="caret" />
           </p>
-          <p className="typed-note">Cleaned up in 0.3 s</p>
+          <p className="typed-note">Cleaned up in 0.7 s</p>
         </div>
       </div>
 

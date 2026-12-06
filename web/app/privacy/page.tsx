@@ -17,7 +17,8 @@ const stays = [
 ];
 
 const online = [
-  ["Downloading a model", "The first time you choose Parakeet or a Qwen3 cleanup model, Utter fetches its files from Hugging Face. That request carries no information about you beyond what any download does."],
+  ["Downloading a model", "The first time you choose Parakeet, Qwen3-ASR or a cleanup model, Utter fetches its files from Hugging Face. That request carries no information about you beyond what any download does."],
+  ["Checking a model you add", "When you paste a Hugging Face model to add it, Utter asks Hugging Face for that model's file list and settings to see whether it will run. Your Mac's details are compared on your Mac and never sent."],
   ["Apple's speech and language models", "If you use Apple's built-in options, macOS manages and updates those models itself."],
   ["Nothing else", "With the models in place, Utter works with Wi-Fi off. It does not check for updates on its own."],
 ];
@@ -28,8 +29,9 @@ const permissions = [
 ];
 
 const files = [
-  ["~/Library/Application Support/Utter", "History, and any cleanup models you downloaded."],
+  ["~/Library/Application Support/Utter", "History, and any cleanup models you downloaded or added."],
   ["~/Library/Application Support/FluidAudio", "The Parakeet speech model, if you downloaded it."],
+  ["~/Library/Caches/qwen3-speech", "Qwen3-ASR and any speech models you added, if you downloaded them."],
   ["Utter in your Applications folder", "The app itself."],
 ];
 
@@ -64,7 +66,7 @@ export default function Privacy() {
       <section className="wrap block">
         <Reveal className="block-head split">
           <h2>When Utter uses the internet</h2>
-          <p>Only to fetch a model you asked for.</p>
+          <p>Only to fetch or check a model you asked for.</p>
         </Reveal>
         <Reveal as="ul" className="rows" step={60}>
           {online.map(([what, detail]) => (
