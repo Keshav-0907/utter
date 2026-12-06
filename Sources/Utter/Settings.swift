@@ -41,6 +41,12 @@ enum Settings {
         set { defaults.set(newValue, forKey: "saveHistory") }
     }
 
+    /// Bundle identifiers of other dictation apps you asked not to be warned about.
+    static var ignoredDictationApps: Set<String> {
+        get { Set(defaults.stringArray(forKey: "ignoredDictationApps") ?? []) }
+        set { defaults.set(newValue.sorted(), forKey: "ignoredDictationApps") }
+    }
+
     /// Double-tap the hotkey to keep listening without holding it.
     static var doubleTapLock: Bool {
         get { defaults.object(forKey: "doubleTapLock") as? Bool ?? true }
