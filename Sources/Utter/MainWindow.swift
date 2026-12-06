@@ -691,6 +691,14 @@ private struct SettingsView: View {
                     Text("Remove filler words")
                     Text("Leaves out “um” and “uh”.")
                 }
+                if !state.ignoredDictationApps.isEmpty {
+                    LabeledContent {
+                        Button("Remind Me Again") { state.ignoredDictationApps = [] }
+                    } label: {
+                        Text("Other dictation apps")
+                        Text("Not warning when \(ignoredNames) is open.")
+                    }
+                }
             } header: {
                 Text("Dictation")
             }
@@ -728,6 +736,12 @@ private struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+    }
+
+    /// "Wispr Flow and Willow": the apps the conflict notice was turned off for.
+    private var ignoredNames: String {
+        let names = state.ignoredDictationApps.map { OtherDictationApps.known[$0] ?? $0 }.sorted()
+        return names.formatted(.list(type: .and))
     }
 }
 
