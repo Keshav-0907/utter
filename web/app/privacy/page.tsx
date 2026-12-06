@@ -20,7 +20,8 @@ const online = [
   ["Downloading a model", "The first time you choose Parakeet, Qwen3-ASR or a cleanup model, Utter fetches its files from Hugging Face. That request carries no information about you beyond what any download does."],
   ["Checking a model you add", "When you paste a Hugging Face model to add it, Utter asks Hugging Face for that model's file list and settings to see whether it will run. Your Mac's details are compared on your Mac and never sent."],
   ["Apple's speech and language models", "If you use Apple's built-in options, macOS manages and updates those models itself."],
-  ["Nothing else", "With the models in place, Utter works with Wi-Fi off. It does not check for updates on its own."],
+  ["Checking for updates", "When it opens and every 6 hours after, Utter asks GitHub whether a newer version is out. The request carries nothing about you or what you dictate. An update is only downloaded when you press Update and Restart."],
+  ["Nothing else", "With the models in place, Utter dictates with Wi-Fi off. Without a connection it simply skips the update check."],
 ];
 
 const permissions = [
@@ -66,7 +67,7 @@ export default function Privacy() {
       <section className="wrap block">
         <Reveal className="block-head split">
           <h2>When Utter uses the internet</h2>
-          <p>Only to fetch or check a model you asked for.</p>
+          <p>To fetch or check a model you asked for, and to look for a new version.</p>
         </Reveal>
         <Reveal as="ul" className="rows" step={60}>
           {online.map(([what, detail]) => (

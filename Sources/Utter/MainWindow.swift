@@ -238,8 +238,7 @@ private struct HomeView: View {
                 if !state.permissionsOK { setup }
                 hero
                 status
-                stats
-                week
+                InsightsSection(state: state, confirmReset: $confirmReset)
                 if state.history.count < 3 { tryIt } else { recent }
             }
             .padding(.horizontal, 28)
@@ -305,78 +304,6 @@ private struct HomeView: View {
             )
         }
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var stats: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Statistics") {
-                HStack(spacing: 6) {
-                    Text(plural(state.stats.dictations, "dictation"))
-                    Menu {
-                        Button("Reset Statistics…", role: .destructive) { confirmReset = true }
-                            .disabled(state.stats.dictations == 0)
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("Statistics options")
-                    .accessibilityLabel("Statistics options")
-                }
-            }
-            HStack(spacing: 12) {
-                StatTile(value: state.stats.words.formatted(.number.notation(.compactName)), label: "Words")
-                StatTile(value: state.stats.wordsPerMinute > 0 ? "\(state.stats.wordsPerMinute)" : "–", label: "Words per minute")
-                StatTile(value: state.stats.today.formatted(), label: "Words today")
-                StatTile(value: "\(state.stats.streak)", label: state.stats.streak == 1 ? "Day streak" : "Days streak")
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .animation(.snappy, value: state.stats)
-        }
-    }
-
-    private var week: some View {
-        let days = state.stats.lastWeek
-        let total = days.reduce(0) { $0 + $1.words }
-        let today = Calendar.current.startOfDay(for: Date())
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Last 7 days") {
-                if total > 0 { Text(plural(total, "word")) }
-            }
-            Chart(days, id: \.day) { item in
-                BarMark(
-                    x: .value("Day", item.day, unit: .day),
-                    y: .value("Words", item.words),
-                    width: .ratio(0.45)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .foregroundStyle(item.day == today ? Color.accentColor : Color.accentColor.opacity(0.4))
-            }
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .day)) { value in
-                    AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true)
-                        .foregroundStyle(value.as(Date.self) == today ? Color.primary : Color.secondary)
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
-                    AxisGridLine().foregroundStyle(Color(nsColor: .separatorColor).opacity(0.5))
-                    if total > 0 { AxisValueLabel().foregroundStyle(Color.secondary) }
-                }
-            }
-            .chartYScale(domain: 0...max(days.map(\.words).max() ?? 0, 10))
-            .overlay {
-                if total == 0 {
-                    Text("Nothing dictated in the last 7 days")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 18)
-                }
-            }
-            .frame(height: 132)
-            .grouped()
-        }
     }
 
     private var recent: some View {
@@ -559,7 +486,12 @@ private struct HistoryView: View {
     @ObservedObject var state: AppState
     @State private var confirmClear = false
     @State private var query = ""
+    /// How many entries are on screen. The page starts with one batch and adds the next as you
+    /// scroll to the end, so a long history never builds thousands of rows at once.
+    @State private var shown = HistoryView.batch
     @Environment(\.undoManager) private var undoManager
+
+    static let batch = 50
 
     /// Deleting is instant, so it can be taken back with Edit → Undo (⌘Z).
     private func delete(_ entry: HistoryEntry) {
@@ -574,11 +506,11 @@ private struct HistoryView: View {
         query.isEmpty ? state.history : state.history.filter { $0.text.localizedCaseInsensitiveContains(query) }
     }
 
-    /// Entries grouped by calendar day, newest first.
-    private var days: [(day: Date, entries: [HistoryEntry])] {
+    /// The shown entries grouped by calendar day, newest first.
+    private func days(_ shownEntries: ArraySlice<HistoryEntry>) -> [(day: Date, entries: [HistoryEntry])] {
         let calendar = Calendar.current
         var result: [(day: Date, entries: [HistoryEntry])] = []
-        for entry in entries {
+        for entry in shownEntries {
             let day = calendar.startOfDay(for: entry.date)
             if result.last?.day == day {
                 result[result.count - 1].entries.append(entry)
@@ -612,8 +544,10 @@ private struct HistoryView: View {
             } else if entries.isEmpty {
                 ContentUnavailableView.search(text: query)
             } else {
+                let matching = entries
+                let visible = matching.prefix(shown)
                 List {
-                    ForEach(days, id: \.day) { group in
+                    ForEach(days(visible), id: \.day) { group in
                         Section {
                             ForEach(group.entries) { entry in
                                 HistoryRow(entry: entry, copy: { state.copy($0) }, delete: { delete(entry) })
@@ -628,6 +562,24 @@ private struct HistoryView: View {
                             }
                         }
                     }
+                    // Reaching this row loads the next batch.
+                    if matching.count > visible.count {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Loading older dictations…").foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .onAppear { shown += Self.batch }
+                    } else if matching.count > Self.batch {
+                        Text(query.isEmpty
+                            ? "That's everything: \(plural(matching.count, "dictation"))."
+                            : "\(plural(matching.count, "result")) in all.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                    }
                 }
                 .listStyle(.inset)
             }
@@ -635,6 +587,8 @@ private struct HistoryView: View {
         .navigationTitle("History")
         .navigationSubtitle(state.history.isEmpty ? "" : plural(state.history.count, "dictation"))
         .searchable(text: $query, prompt: "Search dictations")
+        // New search, new list: start again from the first batch.
+        .onChange(of: query) { shown = Self.batch }
         .toolbar {
             ToolbarItem {
                 Button("Clear History…", systemImage: "trash") { confirmClear = true }
@@ -694,6 +648,7 @@ private struct SettingsView: View {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
                 }
+                MicrophonePicker(state: state)
                 Toggle(isOn: $state.doubleTapLock) {
                     Text("Double-tap for hands-free")
                     Text("Keeps listening until you tap the key again.")
@@ -738,6 +693,18 @@ private struct SettingsView: View {
                     ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                LabeledContent {
+                    Button("Check for Updates") { Updater.shared.check(userInitiated: true) }
+                } label: {
+                    Text("Version \(Updater.shared.currentVersion)")
+                    Text("Checks GitHub for a new version every 6 hours.")
+                }
+                LabeledContent {
+                    Button("Show Tour") { state.onShowTour?() }
+                } label: {
+                    Text("Welcome tour")
+                    Text("Walks through permissions, your dictation key, models and a first try.")
+                }
                 Toggle("Open at login", isOn: $state.launchAtLogin)
                 Toggle(isOn: $state.saveHistory) {
                     Text("Keep dictation history")
@@ -754,6 +721,134 @@ private struct SettingsView: View {
     private var ignoredNames: String {
         let names = state.ignoredDictationApps.map { OtherDictationApps.known[$0] ?? $0 }.sorted()
         return names.formatted(.list(type: .and))
+    }
+}
+
+/// Which microphone to record from. Automatic passes over Bluetooth headphones for the Mac's
+/// own microphone, because their microphone is slow to start and sounds worse.
+private struct MicrophonePicker: View {
+    @ObservedObject var state: AppState
+    @State private var devices: [Microphones.Device] = []
+    @State private var systemDefault: Microphones.Device?
+
+    var body: some View {
+        Picker(selection: $state.microphone) {
+            Text("Automatic").tag("auto")
+            Text(systemDefault.map { "System default (\($0.name))" } ?? "System default").tag("system")
+            if !devices.isEmpty { Divider() }
+            ForEach(devices) { Text($0.name).tag($0.uid) }
+            // A chosen microphone that is not connected now stays selectable, so the setting is kept.
+            if !["auto", "system"].contains(state.microphone), !devices.contains(where: { $0.uid == state.microphone }) {
+                Text("Not connected").tag(state.microphone)
+            }
+        } label: {
+            Text("Microphone")
+            Text(detail)
+        }
+        .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+    }
+
+    private var detail: String {
+        let using = Microphones.preferred(for: state.microphone) ?? systemDefault
+        let name = using?.name ?? "the default microphone"
+        if state.microphone == "auto", systemDefault?.isBluetooth == true, using?.isBuiltIn == true {
+            return "Using \(name): Bluetooth headphones are slow to start their microphone and sound worse."
+        }
+        return "Using \(name)."
+    }
+
+    private func refresh() {
+        devices = Microphones.all()
+        systemDefault = Microphones.systemDefault()
+    }
+}
+
+/// Shown at the foot of the sidebar when a newer Utter is out: the version, and one button that
+/// downloads it, installs it and restarts. Hidden when Utter is up to date.
+private struct UpdateCard: View {
+    @ObservedObject var updater: Updater
+    @ObservedObject var state: AppState
+
+    var body: some View {
+        if let release = updater.offered {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).font(.callout.weight(.semibold))
+                        Text("Version \(release.version)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                action(release)
+            }
+            .padding(10)
+            .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor.opacity(0.18)))
+            .contextMenu {
+                Button("Release Notes") { NSWorkspace.shared.open(release.notes) }
+            }
+            .accessibilityElement(children: .contain)
+            .transition(.opacity)
+        }
+    }
+
+    private var title: String {
+        switch updater.phase {
+        case .downloading: "Downloading update"
+        case .installing: "Installing…"
+        case .failed: "Update failed"
+        default: "Update available"
+        }
+    }
+
+    @ViewBuilder
+    private func action(_ release: Updater.Release) -> some View {
+        switch updater.phase {
+        case .downloading(_, let fraction):
+            HStack(spacing: 8) {
+                // A fast connection can finish before the first progress report: show activity, not 0%.
+                Group {
+                    if fraction > 0 { ProgressView(value: fraction) } else { ProgressView(value: nil as Double?) }
+                }
+                .progressViewStyle(.linear)
+                .controlSize(.small)
+                Button("Cancel", systemImage: "xmark.circle.fill") { updater.cancel() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .help("Stop the download")
+            }
+        case .installing:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Utter will restart").font(.caption).foregroundStyle(.secondary)
+            }
+        case .failed(_, let message):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Try Again") { updater.install() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        default:
+            Button { updater.install() } label: {
+                Text("Update and Restart").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(state.isRecording)
+            .help(state.isRecording ? "Finish the dictation first" : "Download Utter \(release.version), install it and restart")
+        }
     }
 }
 
@@ -819,13 +914,16 @@ private struct RootView: View {
         } else {
             (tone, text) = (state.engineTone, state.engineReady ? "Ready" : "Loading model…")
         }
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 10) {
+            UpdateCard(updater: Updater.shared, state: state)
+            VStack(alignment: .leading, spacing: 2) {
             StatusLabel(tone: tone, text: text)
                 .font(.callout.weight(.medium))
             Text("Hold \(state.hotkey.title) to dictate")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 18)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)

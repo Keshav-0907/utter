@@ -363,6 +363,12 @@ if let index = arguments.firstIndex(of: "--transcribe-file"), index + 1 < argume
         HUD.renderPreviews(to: directory)
         ConflictNotice.renderPreviews(to: directory)
     }
+} else if let index = arguments.firstIndex(of: "--tour-render"), index + 1 < arguments.count {
+    // Saves every step of the welcome tour as a PNG, to check its design.
+    MainActor.assumeIsolated {
+        _ = NSApplication.shared
+        OnboardingView.renderSteps(to: URL(fileURLWithPath: arguments[index + 1]), dark: arguments.contains("--dark"))
+    }
 } else if arguments.contains("--hud-demo") {
     // Shows each indicator state for two seconds, to check how it looks without dictating.
     MainActor.assumeIsolated {

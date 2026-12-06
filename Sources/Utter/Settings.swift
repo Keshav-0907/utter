@@ -64,6 +64,19 @@ enum Settings {
         set { defaults.set(newValue, forKey: "cleanupChoice") }
     }
 
+    /// "auto" (the Mac's own microphone when the default is Bluetooth headphones), "system"
+    /// (always the macOS default), or a microphone's UID. See `Microphones.preferred`.
+    static var microphone: String {
+        get { defaults.string(forKey: "microphone") ?? "auto" }
+        set { defaults.set(newValue, forKey: "microphone") }
+    }
+
+    /// Set once the welcome tour was finished or skipped; it is not shown again on its own.
+    static var onboardingDone: Bool {
+        get { defaults.bool(forKey: "onboardingDone") }
+        set { defaults.set(newValue, forKey: "onboardingDone") }
+    }
+
     /// The tab last open on the Models page.
     static var modelsTab: ModelsTab {
         get { ModelsTab(rawValue: defaults.string(forKey: "modelsTab") ?? "") ?? .speech }

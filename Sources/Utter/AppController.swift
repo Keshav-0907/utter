@@ -5,6 +5,7 @@ import Combine
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let state = AppState.shared
     private let mainWindow = MainWindow()
+    private let onboarding = OnboardingWindow()
     private var statusItem: NSStatusItem!
     private var dictation: DictationController!
     private var hotkey: HotkeyMonitor!
@@ -18,6 +19,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.count {
             let page = index + 2 < arguments.count ? arguments[index + 2] : nil
             let dark = arguments.contains("--dark")
+            if arguments.contains("--check-updates") { Updater.shared.check() }
             mainWindow.show(page: page, appearance: NSAppearance(named: dark ? .darkAqua : .aqua))
             if let flag = arguments.firstIndex(of: "--height"), flag + 1 < arguments.count, let height = Double(arguments[flag + 1]) {
                 mainWindow.resize(height: height)
@@ -28,7 +30,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let flag = arguments.firstIndex(of: "--scroll"), flag + 1 < arguments.count, let fraction = Double(arguments[flag + 1]) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [mainWindow] in mainWindow.scroll(to: fraction) }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [mainWindow] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + (arguments.contains("--check-updates") ? 4 : 1.5)) { [mainWindow] in
                 mainWindow.snapshot(to: arguments[index + 1])
                 exit(0)
             }
@@ -74,6 +76,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { await MLXGate.shared.releaseUnusedMemory() }
         }
         state.onShowWindow = { [weak self] page in self?.mainWindow.show(page: page.rawValue) }
+        state.onShowTour = { [weak self] in self?.showTour() }
         state.onLoadEngine = { [weak self] in
             guard let self, !self.state.engineReady else { return }
             self.dictation.prepareEngine()
@@ -92,16 +95,26 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .store(in: &observers)
 
         if state.axTrusted { hotkey.start() }
-        if state.micStatus == .notDetermined { state.requestMicrophone() }
+        // Someone who has dictated before is not new: skip the tour for them.
+        if !Settings.onboardingDone, state.stats.dictations > 0 { Settings.onboardingDone = true }
+        let firstRun = !Settings.onboardingDone
+        // On a first run the tour asks for the microphone, with the reason beside it.
+        if !firstRun, state.micStatus == .notDetermined { state.requestMicrophone() }
         state.watchPermissions()
         dictation.prepareEngine()
         CleanupManager.shared.prepare()
         watchOtherDictationApps()
+        Updater.shared.start()
 
         // Opened by hand: show the window. Started at login with everything set up: stay in the menu bar.
         let launchedAtLogin = NSAppleEventManager.shared().currentAppleEvent?
             .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
-        if !launchedAtLogin || !state.permissionsOK { mainWindow.show() }
+        if firstRun {
+            onboarding.onClose = { [weak self] in self?.mainWindow.show() }
+            onboarding.show()
+        } else if !launchedAtLogin || !state.permissionsOK {
+            mainWindow.show()
+        }
     }
 
     /// Another dictation app on the same key (Wispr Flow on Fn, say) takes the key before Utter
@@ -123,6 +136,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 .store(in: &observers)
         }
+    }
+
+    @objc private func showTour() {
+        onboarding.onClose = nil
+        onboarding.show()
+    }
+
+    @objc private func checkForUpdates() {
+        Updater.shared.check(userInitiated: true)
     }
 
     /// Opening the app again (Spotlight, Finder, Dock) brings the window back.
@@ -241,6 +263,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About Utter", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let updates = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        updates.target = self
+        appMenu.addItem(updates)
         appMenu.addItem(.separator())
         let settings = NSMenuItem(title: "Settings…", action: #selector(showPage(_:)), keyEquivalent: ",")
         settings.target = self
@@ -307,6 +332,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let helpItem = NSMenuItem(title: "Utter Help", action: #selector(openHelp), keyEquivalent: "?")
         helpItem.target = self
         help.addItem(helpItem)
+        let tour = NSMenuItem(title: "Welcome Tour…", action: #selector(showTour), keyEquivalent: "")
+        tour.target = self
+        help.addItem(tour)
         let helpMenuItem = NSMenuItem()
         helpMenuItem.submenu = help
         main.addItem(helpMenuItem)

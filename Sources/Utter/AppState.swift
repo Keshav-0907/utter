@@ -11,6 +11,8 @@ struct HistoryEntry: Codable, Identifiable, Equatable {
     let latencyMs: Int
     /// The text before AI cleanup, kept only when cleanup changed it.
     var original: String?
+    /// The app the text was typed into, e.g. "Slack". Recorded from December 2026 on.
+    var app: String? = nil
 
     var wordCount: Int { text.split(whereSeparator: \.isWhitespace).count }
 }
@@ -22,6 +24,47 @@ struct Stats: Codable, Equatable {
     var dictations = 0
     /// Words per calendar day, keyed "yyyy-MM-dd".
     var daily: [String: Int] = [:]
+    /// Words by hour of the day, 0 (midnight) to 23.
+    var hourly: [Int] = Array(repeating: 0, count: 24)
+    /// Words per app they were typed into.
+    var apps: [String: Int] = [:]
+    /// Dictations AI cleanup changed.
+    var cleaned = 0
+    /// Total time from letting go of the key to the text being typed, for the average.
+    var latencyMs = 0
+    /// Set once hourly, cleaned and latency were filled in from saved history.
+    var detailsSeeded = false
+
+    init() {}
+
+    // Totals saved by earlier versions lack the newer fields.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        words = try c.decode(Int.self, forKey: .words)
+        seconds = try c.decode(Double.self, forKey: .seconds)
+        dictations = try c.decode(Int.self, forKey: .dictations)
+        daily = try c.decode([String: Int].self, forKey: .daily)
+        hourly = try c.decodeIfPresent([Int].self, forKey: .hourly) ?? Array(repeating: 0, count: 24)
+        apps = try c.decodeIfPresent([String: Int].self, forKey: .apps) ?? [:]
+        cleaned = try c.decodeIfPresent(Int.self, forKey: .cleaned) ?? 0
+        latencyMs = try c.decodeIfPresent(Int.self, forKey: .latencyMs) ?? 0
+        detailsSeeded = try c.decodeIfPresent(Bool.self, forKey: .detailsSeeded) ?? false
+    }
+
+    mutating func record(_ entry: HistoryEntry) {
+        record(words: entry.wordCount, seconds: entry.audioSeconds, on: entry.date)
+        recordDetails(entry)
+    }
+
+    /// The parts beyond words and time: hour, app, cleanup and speed.
+    mutating func recordDetails(_ entry: HistoryEntry) {
+        let hour = Calendar.current.component(.hour, from: entry.date)
+        if hourly.count != 24 { hourly = Array(repeating: 0, count: 24) }
+        hourly[hour] += entry.wordCount
+        if let app = entry.app { apps[app, default: 0] += entry.wordCount }
+        if entry.original != nil { cleaned += 1 }
+        latencyMs += entry.latencyMs
+    }
 
     static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -106,6 +149,8 @@ final class AppState: ObservableObject {
     }
     @Published var engineID = Settings.engineID { didSet { Settings.engineID = engineID; onEngineChange?(engineID) } }
     @Published var removeFillers = Settings.removeFillers { didSet { Settings.removeFillers = removeFillers } }
+    /// Which microphone to record from; see `Settings.microphone`.
+    @Published var microphone = Settings.microphone { didSet { Settings.microphone = microphone } }
     @Published var showLiveText = Settings.showLiveText { didSet { Settings.showLiveText = showLiveText } }
     @Published var indicatorPosition = Settings.indicatorPosition { didSet { Settings.indicatorPosition = indicatorPosition } }
     @Published var showIdleIndicator = Settings.showIdleIndicator { didSet { Settings.showIdleIndicator = showIdleIndicator } }
@@ -144,6 +189,8 @@ final class AppState: ObservableObject {
     var onLoadEngine: (() -> Void)?
     /// Opens the main window at a page, e.g. from the on-screen indicator when setup is unfinished.
     var onShowWindow: ((Page) -> Void)?
+    /// Opens the welcome tour (Settings, Help menu).
+    var onShowTour: (() -> Void)?
 
     var permissionsOK: Bool { micStatus == .authorized && axTrusted }
 
@@ -160,11 +207,16 @@ final class AppState: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: "stats"),
            let saved = try? JSONDecoder().decode(Stats.self, from: data) {
             stats = saved
-            return
+        } else {
+            // First run with stats: seed from whatever history exists.
+            for entry in history {
+                stats.record(words: entry.wordCount, seconds: entry.audioSeconds, on: entry.date)
+            }
         }
-        // First run with stats: seed from whatever history exists.
-        for entry in history {
-            stats.record(words: entry.wordCount, seconds: entry.audioSeconds, on: entry.date)
+        // Totals from before the hour, cleanup and speed details: fill those in from history.
+        if !stats.detailsSeeded {
+            for entry in history { stats.recordDetails(entry) }
+            stats.detailsSeeded = true
         }
         persistStats()
     }
@@ -174,13 +226,14 @@ final class AppState: ObservableObject {
     }
 
     func recordDictation(_ entry: HistoryEntry) {
-        stats.record(words: entry.wordCount, seconds: entry.audioSeconds, on: entry.date)
+        stats.record(entry)
         persistStats()
         addHistory(entry)
     }
 
     func resetStats() {
         stats = Stats()
+        stats.detailsSeeded = true
         persistStats()
     }
 
@@ -250,16 +303,26 @@ final class AppState: ObservableObject {
         history = entries
     }
 
+    /// The most dictations kept. About 1 MB on disk; the History page shows them in batches.
+    static let historyLimit = 5_000
+    private let historyWriter = DispatchQueue(label: "Utter.history", qos: .utility)
+
+    /// Writes the file on a background queue, so a dictation never waits on the disk.
+    /// The queue is serial, so the last change is always the one that ends up on disk.
     private func persistHistory() {
-        if let data = try? JSONEncoder().encode(history) {
-            try? data.write(to: historyURL, options: .atomic)
+        let snapshot = history
+        let url = historyURL
+        historyWriter.async {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: url, options: .atomic)
+            }
         }
     }
 
     private func addHistory(_ entry: HistoryEntry) {
         guard saveHistory else { return }
         history.insert(entry, at: 0)
-        if history.count > 300 { history.removeLast(history.count - 300) }
+        if history.count > Self.historyLimit { history.removeLast(history.count - Self.historyLimit) }
         persistHistory()
     }
 

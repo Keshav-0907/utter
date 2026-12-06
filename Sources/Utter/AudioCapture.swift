@@ -1,4 +1,5 @@
 import Accelerate
+import AudioToolbox
 import AVFoundation
 
 /// Converts arbitrary PCM buffers to a target format, one buffer at a time.
@@ -43,6 +44,20 @@ final class AudioCapture {
     /// A new engine for every recording: a reused one can keep the previous microphone's
     /// format after the input device changes (AirPods connected, etc.) and then fail or crash.
     private var engine: AVAudioEngine?
+    /// The microphone of the current or last recording.
+    private(set) var deviceName = "the microphone"
+    /// Loudest buffer of the current or last recording, 0...1; stays 0 when the microphone
+    /// delivered nothing or only digital silence (it failed to start).
+    private var peak = Stats()
+    var heardAnything: Bool { peak.value > 0.02 }
+
+    private final class Stats: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Float = 0
+        var value: Float { lock.withLock { stored } }
+        func reset() { lock.withLock { stored = 0 } }
+        func note(_ level: Float) { lock.withLock { stored = max(stored, level) } }
+    }
 
     /// `onLevel` receives a 0...1 loudness value per buffer (audio thread).
     func start(
@@ -51,8 +66,25 @@ final class AudioCapture {
         onLevel: @escaping (Float) -> Void
     ) throws {
         stop()
+        peak.reset()
         let engine = AVAudioEngine()
         let input = engine.inputNode
+        // Record from the chosen microphone (see `Microphones.preferred`); without one the
+        // input stays whatever macOS uses by default.
+        if let device = Microphones.preferred(for: Settings.microphone), let unit = input.audioUnit {
+            var id = device.id
+            let status = AudioUnitSetProperty(
+                unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+            if status == noErr {
+                deviceName = device.name
+            } else {
+                NSLog("Utter: could not record from %@ (%d); using the default microphone", device.name, status)
+                deviceName = Microphones.systemDefault()?.name ?? "the microphone"
+            }
+        } else {
+            deviceName = Microphones.systemDefault()?.name ?? "the microphone"
+        }
         let source = input.outputFormat(forBus: 0)
         guard source.sampleRate > 0, source.channelCount > 0 else {
             throw EngineError("No microphone input available")
@@ -61,13 +93,16 @@ final class AudioCapture {
             throw EngineError("Cannot convert microphone audio to \(target)")
         }
         // Passing nil lets the tap use whatever format the hardware is delivering right now.
+        let peak = self.peak
         input.installTap(onBus: 0, bufferSize: 2048, format: nil) { buffer, _ in
             if buffer.format == source {
                 if let converted = converter.convert(buffer) { onBuffer(converted) }
             } else if let adapted = BufferConverter(from: buffer.format, to: target)?.convert(buffer) {
                 onBuffer(adapted)
             }
-            onLevel(Self.level(of: buffer))
+            let level = Self.level(of: buffer)
+            peak.note(level)
+            onLevel(level)
         }
         engine.prepare()
         do {

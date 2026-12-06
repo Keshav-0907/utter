@@ -372,12 +372,20 @@ final class DictationController {
             let ms = Int(Date().timeIntervalSince(released) * 1000)
             NSLog("Utter: %.1f s of audio finalized in %d ms", audioSeconds, ms)
             if text.isEmpty {
-                hud.message("Didn't catch that", for: 1.2)
+                if capture.heardAnything {
+                    hud.message("Didn't catch that", for: 1.2)
+                } else {
+                    // Silence from the device itself, not quiet speech: say which microphone.
+                    NSLog("Utter: no sound from %@", capture.deviceName)
+                    hud.message("No sound from \(capture.deviceName)", for: 2.4)
+                }
             } else {
+                let target = NSWorkspace.shared.frontmostApplication
                 TextInserter.insert(text + " ")
                 app.recordDictation(HistoryEntry(
                     text: text, date: Date(), audioSeconds: audioSeconds, latencyMs: ms,
-                    original: text == ruled ? nil : ruled))
+                    original: text == ruled ? nil : ruled,
+                    app: target?.bundleIdentifier == Bundle.main.bundleIdentifier ? "Utter" : target?.localizedName))
                 hud.hide()
             }
             end()
