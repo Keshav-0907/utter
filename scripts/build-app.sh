@@ -11,9 +11,12 @@ mkdir -p "$APP/Contents/MacOS"
 cp .build/release/Utter "$APP/Contents/MacOS/Utter"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 mkdir -p "$APP/Contents/Resources"
-# Release builds pass their build number in (the CI run number).
+# Release builds pass their version and build number in (both from the CI run number).
 if [ -n "${UTTER_BUILD_NUMBER:-}" ]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $UTTER_BUILD_NUMBER" "$APP/Contents/Info.plist"
+fi
+if [ -n "${UTTER_VERSION:-}" ]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $UTTER_VERSION" "$APP/Contents/Info.plist"
 fi
 
 # MLX looks for its compiled Metal shaders in a resource bundle with this exact name.

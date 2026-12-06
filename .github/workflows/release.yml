@@ -38,9 +38,19 @@ jobs:
           path: .build
           key: spm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
 
+      # Each build gets the next version: the major and minor numbers come from Info.plist and the
+      # last number is the run number, so 0.1 builds go 0.1.4, 0.1.5, ... Raise the minor number in
+      # Info.plist (say to 0.2.0) to start the next series.
+      - name: Work out the version
+        id: version
+        run: |
+          base=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist | cut -d. -f1,2)
+          echo "version=${base}.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
       - name: Build the app
         env:
           UTTER_BUILD_NUMBER: ${{ github.run_number }}
+          UTTER_VERSION: ${{ steps.version.outputs.version }}
         run: scripts/build-app.sh
 
       - name: Check the build runs
@@ -57,8 +67,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
-          tag="v${version}-build.${{ github.run_number }}"
+          version="${{ steps.version.outputs.version }}"
+          tag="v${version}"
           cat > notes.md <<NOTES
           ## Install
 
@@ -78,6 +88,16 @@ jobs:
           sed -i '' 's/^          //' notes.md
           gh release create "$tag" build/Utter.dmg \
             --target "$GITHUB_SHA" \
-            --title "Utter ${version} (build ${{ github.run_number }})" \
+            --title "Utter ${version}" \
             --notes-file notes.md \
             --latest
+
+      # Tell the website a new build is out, so its download button shows the new version at once.
+      # A failure here does not fail the release: the site also re-checks GitHub every hour.
+      - name: Refresh the website
+        continue-on-error: true
+        env:
+          SECRET: ${{ secrets.SITE_REVALIDATE_SECRET }}
+        run: |
+          [ -n "$SECRET" ] || { echo "SITE_REVALIDATE_SECRET is not set; skipping"; exit 0; }
+          curl -fsS -X POST -H "Authorization: Bearer $SECRET" https://getutter.live/api/revalidate
