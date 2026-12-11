@@ -33,6 +33,13 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # A stable signing identity keeps macOS permission grants across rebuilds.
 # Ad-hoc signing works too, but permissions must be re-granted after every build.
+# Prefer the release certificate: local builds and GitHub releases then count as the same app,
+# so switching between them keeps Accessibility. Any other identity makes macOS drop it.
+if [ -z "${UTTER_SIGN_IDENTITY:-}" ] && security find-identity -v -p codesigning | grep -q '"Utter Release Signing"'; then
+    UTTER_SIGN_IDENTITY="Utter Release Signing"
+elif [ -z "${UTTER_SIGN_IDENTITY:-}" ]; then
+    echo "warning: 'Utter Release Signing' is not in your keychain; this build will lose Accessibility when you switch to or from a release build." >&2
+fi
 IDENTITY="${UTTER_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}')}"
 if [ -n "$IDENTITY" ]; then
     codesign --force --sign "$IDENTITY" "$APP"
